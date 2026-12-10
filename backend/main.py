@@ -17,6 +17,7 @@ from backend.shared.ffmpeg_utils import is_ffmpeg_available
 from backend.shared.cleanup import cleanup_files, purge_old_temporary_files
 from backend.app import process_meeting
 from backend.audio.youtube import download_youtube_audio
+from backend.shared.errors import public_processing_error
 from backend.llm.analysis import process_transcript_api
 from backend.shared.logger import get_logger
 
@@ -243,7 +244,7 @@ async def analyze_file(file: UploadFile = File(...)):
         return format_analysis_payload(res, "recording", file.filename or "Audio Recording")
     except Exception as e:
         logger.exception("Error in /analyze endpoint")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=public_processing_error(e))
     finally:
         cleanup_files([temp_dir])
 
@@ -280,7 +281,7 @@ async def analyze_file_stream(file: UploadFile = File(...)):
             yield format_sse("error", {
                 "stage": "processing",
                 "message": "We couldn't finish analyzing this file.",
-                "detail": str(e),
+                "detail": public_processing_error(e),
             })
         finally:
             cleanup_files([temp_dir])
@@ -313,7 +314,7 @@ async def analyze_url(req: URLAnalyzeRequest):
         return format_analysis_payload(res, source_type, "Media Link Analysis", {"originalUrl": url})
     except Exception as e:
         logger.exception("Error in /analyze-url endpoint")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=public_processing_error(e))
     finally:
         if audio_path:
             cleanup_files([audio_path])
@@ -362,7 +363,7 @@ async def analyze_url_stream(req: URLAnalyzeRequest):
             yield format_sse("error", {
                 "stage": "preparing",
                 "message": "We couldn't download or analyze this URL.",
-                "detail": str(e),
+                "detail": public_processing_error(e),
             })
         finally:
             if audio_path:

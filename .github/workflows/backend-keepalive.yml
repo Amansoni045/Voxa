@@ -1,0 +1,30 @@
+name: Backend keep-alive
+
+on:
+  schedule:
+    # Avoid the busy start of the hour; best effort, not an uptime guarantee.
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/backend-keepalive.yml
+
+permissions: {}
+concurrency:
+  group: backend-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    # Standard public-repository runners are free. Do not run in forks/private repos.
+    if: github.repository == 'Amansoni045/Voxa' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check backend readiness without calling models
+        run: |
+          curl --fail --silent --show-error --location \
+            --connect-timeout 15 --max-time 90 \
+            --retry 1 --retry-delay 5 --retry-max-time 150 \
+            https://voxa-api-pldo.onrender.com/ready

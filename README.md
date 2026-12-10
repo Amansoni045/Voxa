@@ -127,3 +127,17 @@ python3 scripts/check_deployment.py https://voxa-two-jade.vercel.app https://vox
 ```
 
 This verifies reachability, readiness, and CORS preflight without consuming model quota. Then upload a short recording through the public frontend to confirm actual inference. A successful local test does not verify the hosted deployment.
+
+## Free keep-alive checks
+
+`.github/workflows/backend-keepalive.yml` requests the hosted backend's `/ready` endpoint every five minutes and after changes to that workflow. It uses a standard Ubuntu runner only in the public `Amansoni045/Voxa` repository, needs no secrets, and makes no model calls. Run it manually from GitHub Actions using **Run workflow**. Disable it from the same Actions page to stop keep-alive traffic.
+
+This is best effort. GitHub scheduled jobs can be delayed or dropped and are disabled after 60 days without repository activity. Render still has 750 free instance hours shared by the entire workspace each month; keeping one service running continuously uses roughly 720–744 hours. Other services share the remaining hours. Exhausting that quota suspends all free web services in the workspace for the rest of the month. This setup reduces idle cold starts, but cannot guarantee uninterrupted free hosting.
+
+References: https://render.com/docs/free and https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule.
+
+## YouTube download support
+
+The Docker backend installs Node.js and `yt-dlp[default]`, including the EJS scripts required for current YouTube support. The downloader explicitly enables Node, downloads audio once, and lets the audio pipeline handle conversion. Technical download traces stay in backend logs; visitors see plain-language explanations and a file-upload alternative.
+
+Some videos require sign-in, have regional/age restrictions, or reject cloud-server downloads. These can still fail even while the backend is healthy. A periodic keep-alive request does not solve a YouTube download restriction.

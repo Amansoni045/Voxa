@@ -33,7 +33,8 @@ class BackendTests(unittest.TestCase):
             with patch('backend.main.process_meeting', side_effect=RuntimeError('transcription unavailable')):
                 response = client.post('/analyze/stream', files={'file': ('audio.wav', b'audio', 'audio/wav')})
                 self.assertIn('event: error', response.text)
-                self.assertIn('transcription unavailable', response.text)
+                self.assertIn("We couldn't process this recording", response.text)
+                self.assertNotIn('transcription unavailable', response.text)
             self.assertEqual(client.get('/health').status_code, 200)
 
     def test_upload_limit_and_filename(self):
