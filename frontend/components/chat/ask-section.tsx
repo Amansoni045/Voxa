@@ -27,7 +27,9 @@ export function AskSection({ contentId, sourceType = 'recording' }: AskSectionPr
       setIsLoading(true)
 
       try {
-        const answer = await chatWithMeeting(contentId, question)
+        const state = useContentStore.getState()
+        const content = state.currentContent?.id === contentId ? state.currentContent : null
+        const answer = await chatWithMeeting(contentId, question, content?.transcript)
         addQAPair(contentId, { question, answer })
       } catch (err: any) {
         addQAPair(contentId, {

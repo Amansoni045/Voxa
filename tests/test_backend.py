@@ -1,0 +1,112 @@
+import asyncio
+import io
+import os
+import sys
+import tempfile
+import unittest
+import wave
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from starlette.datastructures import UploadFile
+from backend.main import app, save_upload, with_heartbeats
+from backend.config.settings import Settings
+from backend.audio.transcription import transcribe_all
+
+
+class BackendTests(unittest.TestCase):
+    def test_boot_without_keys(self):
+        with patch.object(Settings, 'GROQ_API_KEY', ''), TestClient(app) as client:
+            self.assertEqual(client.get('/health').status_code, 200)
+            self.assertEqual(client.get('/ready').status_code, 503)
+            self.assertEqual(client.post('/analyze-transcript', json={'transcript': 'hello'}).status_code, 503)
+        self.assertNotIn('torch', sys.modules)
+        self.assertNotIn('whisper', sys.modules)
+
+    def test_stream_result_and_error(self):
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), TestClient(app) as client:
+            with patch('backend.main.process_meeting', return_value={'transcript': 'hello', 'analysis': {'data': {}}}):
+                response = client.post('/analyze/stream', files={'file': ('audio.wav', b'audio', 'audio/wav')})
+                self.assertIn('event: result', response.text)
+            with patch('backend.main.process_meeting', side_effect=RuntimeError('transcription unavailable')):
+                response = client.post('/analyze/stream', files={'file': ('audio.wav', b'audio', 'audio/wav')})
+                self.assertIn('event: error', response.text)
+                self.assertIn('transcription unavailable', response.text)
+            self.assertEqual(client.get('/health').status_code, 200)
+
+    def test_upload_limit_and_filename(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                path = await save_upload(UploadFile(io.BytesIO(b'abc'), filename='../../escape.wav'), directory)
+                self.assertEqual(os.path.dirname(path), directory)
+            directory = tempfile.mkdtemp(prefix='voxa_test_')
+            with patch.object(Settings, 'MAX_UPLOAD_MB', 0):
+                with self.assertRaises(Exception) as ctx:
+                    await save_upload(UploadFile(io.BytesIO(b'abc'), filename='a.wav'), directory)
+                self.assertEqual(ctx.exception.status_code, 413)
+                self.assertFalse(os.path.exists(directory))
+        asyncio.run(run())
+
+    def test_groq_bypasses_local_language_model_and_propagates_failure(self):
+        with patch.object(Settings, 'TRANSCRIPTION_PROVIDER', 'groq'), tempfile.TemporaryDirectory() as cache:
+            with patch('backend.audio.transcription.get_checkpoint_cache_dir', return_value=cache), patch('backend.audio.transcription.detect_audio_language') as detect:
+                with patch('backend.audio.transcription.transcribe_chunk_groq', return_value='spoken text'):
+                    self.assertEqual(transcribe_all(['fake.wav']), 'spoken text')
+                detect.assert_not_called()
+        with tempfile.TemporaryDirectory() as cache:
+            with patch('backend.audio.transcription.get_checkpoint_cache_dir', return_value=cache), patch('backend.audio.transcription.transcribe_chunk', side_effect=RuntimeError('quota')):
+                with self.assertRaisesRegex(RuntimeError, 'Transcription failed'):
+                    transcribe_all(['fake.wav'])
+
+    def test_health_stays_responsive_and_busy_jobs_are_rejected(self):
+        started, release = threading.Event(), threading.Event()
+        def processing(*args):
+            started.set()
+            release.wait(timeout=10)
+            return {'transcript': 'hello', 'analysis': {'data': {}}}
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch('backend.main.process_meeting', side_effect=processing), TestClient(app) as client:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                request = pool.submit(client.post, '/analyze', files={'file': ('a.wav', b'audio')})
+                try:
+                    self.assertTrue(started.wait(timeout=5))
+                    self.assertEqual(client.get('/health').status_code, 200)
+                    busy = client.post('/analyze', files={'file': ('b.wav', b'audio')})
+                    self.assertEqual(busy.status_code, 503)
+                    self.assertEqual(busy.headers['retry-after'], '15')
+                finally:
+                    release.set()
+                self.assertEqual(request.result(timeout=5).status_code, 200)
+
+    def test_chat_uses_transcript_and_model(self):
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch('backend.llm.client.get_llm_client') as factory, TestClient(app) as client:
+            factory.return_value.invoke.return_value = SimpleNamespace(content='Maya owns the launch.')
+            response = client.post('/chat', json={'question': 'Who owns the launch?', 'transcript': 'Maya owns the launch.'})
+            self.assertEqual(response.json()['answer'], 'Maya owns the launch.')
+            self.assertIn('Maya owns the launch.', factory.return_value.invoke.call_args.args[0][0][1])
+            self.assertEqual(client.post('/chat', json={'question': 'Who?'}).status_code, 400)
+
+    def test_real_audio_conversion_and_cleanup(self):
+        from backend.app import process_meeting
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, 'sample.wav')
+            with wave.open(source, 'wb') as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                audio.writeframes(b'\0\0' * 16000)
+            with patch('backend.app.transcribe_all', return_value='A real transcript'), patch('backend.app.process_transcript_api', return_value={'data': {}}):
+                self.assertEqual(process_meeting(source)['transcript'], 'A real transcript')
+            self.assertEqual(os.listdir(directory), ['sample.wav'])
+
+    def test_stream_wrapper_preserves_events(self):
+        async def run():
+            async def events():
+                yield 'event: result\ndata: {}\n\n'
+            self.assertEqual([value async for value in with_heartbeats(events())], ['event: result\ndata: {}\n\n'])
+        asyncio.run(run())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,8 @@
+-r requirements.txt
+# Optional legacy providers and local RAG. Not needed by the default API.
+langchain-mistralai>=1,<2
+openai-whisper>=20250625
+torch>=2.8
+langchain-community>=0.4,<1
+langchain-chroma>=1,<2
+sentence-transformers>=5,<6

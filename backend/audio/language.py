@@ -1,4 +1,3 @@
-import whisper
 import backend.shared.ffmpeg_utils  # Ensures ffmpeg is on PATH
 from backend.config.settings import Settings
 from backend.shared.logger import get_logger
@@ -7,6 +6,7 @@ logger = get_logger("voxa.language")
 _whisper_model = None
 
 def get_whisper_model():
+    import whisper
     global _whisper_model
     if _whisper_model is None:
         logger.info("Loading Whisper model: %s...", Settings.WHISPER_MODEL)
@@ -15,6 +15,7 @@ def get_whisper_model():
     return _whisper_model
 
 def detect_audio_language(sample_chunk_path: str) -> tuple[str, float]:
+    import whisper
     model = get_whisper_model()
     audio = whisper.load_audio(sample_chunk_path)
     audio = whisper.pad_or_trim(audio)

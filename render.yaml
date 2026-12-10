@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: voxa-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: openai/gpt-oss-20b
+      - key: TRANSCRIPTION_PROVIDER
+        value: groq
+      - key: CORS_ORIGINS
+        sync: false

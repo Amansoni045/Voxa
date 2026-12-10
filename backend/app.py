@@ -17,6 +17,8 @@ def process_meeting(source: str, language: str = "auto"):
     try:
         chunks, intermediates = process_audio_input(source)
         transcript = transcribe_all(chunks, language=language)
+        if not transcript.strip():
+            raise RuntimeError("No speech could be transcribed from this recording.")
         analysis_result = process_transcript_api(transcript)
         return {
             "transcript": transcript,

@@ -1,3 +1,4 @@
+from backend.config.settings import Settings
 from typing import Dict, Any, List
 from langchain_core.runnables import RunnableLambda, RunnableParallel
 
@@ -66,7 +67,7 @@ def safe_run_section(func, transcript: str) -> SectionResult:
         return SectionResult.ok(raw_res)
     except Exception as e:
         logger.error("Section extraction failed: %s", e)
-        return SectionResult.fail(e, provider="Mistral AI")
+        return SectionResult.fail(e, provider=Settings.LLM_PROVIDER)
 
 def run_parallel_analysis(transcript: str) -> Dict[str, SectionResult]:
     def safe_title(t: str) -> str:
@@ -103,7 +104,7 @@ def run_parallel_analysis(transcript: str) -> Dict[str, SectionResult]:
         ),
         title=RunnableLambda(safe_title),
     )
-    return parallel_pipeline.invoke(transcript)
+    return parallel_pipeline.invoke(transcript, config={"max_concurrency": 1})
 
 def process_transcript_api(transcript: str) -> Dict[str, Any]:
     try:

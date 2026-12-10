@@ -86,7 +86,23 @@ def transcribe_chunk_sarvam(chunk_path: str) -> str:
 
     return full_text.strip()
 
+def transcribe_chunk_groq(chunk_path: str) -> str:
+    from groq import Groq
+    if not Settings.GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is required for hosted transcription.")
+    with Groq(api_key=Settings.GROQ_API_KEY, timeout=120, max_retries=2) as client:
+        with open(chunk_path, "rb") as audio:
+            result = client.audio.transcriptions.create(
+                file=(os.path.basename(chunk_path), audio),
+                model=Settings.GROQ_STT_MODEL,
+                response_format="json",
+            )
+    return result.text
+
+
 def transcribe_chunk(chunk_path: str, language: str = "english") -> str:
+    if Settings.TRANSCRIPTION_PROVIDER == "groq":
+        return transcribe_chunk_groq(chunk_path)
     if language.lower() in ("hinglish", "sarvam"):
         return transcribe_chunk_sarvam(chunk_path)
     return transcribe_chunk_whisper(chunk_path)
@@ -109,27 +125,32 @@ def _transcribe_single_chunk_worker(chunk_info: tuple) -> str:
         return text
     except Exception as e:
         logger.error("Error transcribing chunk %d/%d (%s): %s", i + 1, total, chunk, e)
-        return ""
+        raise RuntimeError(f"Transcription failed for chunk {i + 1}/{total}") from e
 
 def transcribe_all(chunks: list, language: str = "auto") -> str:
     if not chunks:
         return ""
 
-    if language.lower() == "auto":
+    if Settings.TRANSCRIPTION_PROVIDER == "groq":
+        engine = "Groq Whisper"
+    elif language.lower() == "auto":
         detected_lang, confidence = detect_audio_language(chunks[0])
         if detected_lang == "en" and confidence >= 0.6:
             engine = "Whisper"
             language = "english"
-        else:
+        elif Settings.SARVAM_API_KEY:
             engine = "Sarvam AI"
             language = "hinglish"
+        else:
+            engine = "Whisper"
+            language = "english"
     else:
         engine = "Sarvam AI" if language.lower() in ("hinglish", "sarvam") else "Whisper"
 
     logger.info("Using %s for transcription.", engine)
     cache_dir = get_checkpoint_cache_dir(chunks)
 
-    max_workers = min(MAX_WORKERS, len(chunks))
+    max_workers = 1  # Bound memory and free-tier request bursts.
     tasks = [(i, len(chunks), chunk, language, cache_dir) for i, chunk in enumerate(chunks)]
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:

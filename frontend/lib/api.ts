@@ -1,7 +1,7 @@
 import type { ContentAnalysis, SectionResult } from '@/types/content'
 import { detectSourceFromFile, detectSourceFromUrl, extractYoutubeId } from '@/lib/source-detector'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 
 export interface PipelineProgressEvent {
@@ -111,7 +111,7 @@ export const MOCK_MEETING = MOCK_CONTENT
 
 // ─── Real-Time Stream SSE Helper ─────────────────────────────────
 
-async function consumeSseStream(
+export async function consumeSseStream(
   response: Response,
   onProgress: (event: PipelineProgressEvent) => void
 ): Promise<ContentAnalysis> {
@@ -124,51 +124,47 @@ async function consumeSseStream(
   let buffer = ''
   let finalResult: ContentAnalysis | null = null
 
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
+  let currentEventName = 'message'
+  let dataLines: string[] = []
 
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
+  const dispatch = () => {
+    if (!dataLines.length) return
+    const parsed = JSON.parse(dataLines.join('\n'))
+    dataLines = []
+    if (currentEventName === 'progress') {
+      onProgress({ stage: parsed.stage, message: parsed.message, detail: parsed.detail })
+    } else if (currentEventName === 'result') {
+      finalResult = parsed as ContentAnalysis
+      onProgress({ stage: 'done', message: 'Analysis complete', result: finalResult })
+    } else if (currentEventName === 'error') {
+      const message = parsed.detail || parsed.message || 'Backend processing failed'
+      onProgress({ stage: 'error', message: parsed.message || 'Processing failed', error: message })
+      throw new Error(message)
+    }
+    currentEventName = 'message'
+  }
 
-    let currentEventName = 'message'
-
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (trimmed.startsWith('event:')) {
-        currentEventName = trimmed.slice(6).trim()
-      } else if (trimmed.startsWith('data:')) {
-        const rawJson = trimmed.slice(5).trim()
-        try {
-          const parsed = JSON.parse(rawJson)
-
-          if (currentEventName === 'progress') {
-            onProgress({
-              stage: parsed.stage,
-              message: parsed.message,
-              detail: parsed.detail,
-            })
-          } else if (currentEventName === 'result') {
-            finalResult = parsed as ContentAnalysis
-            onProgress({
-              stage: 'done',
-              message: 'Analysis complete',
-              result: finalResult,
-            })
-          } else if (currentEventName === 'error') {
-            onProgress({
-              stage: 'error',
-              message: parsed.message || 'Processing failed',
-              error: parsed.detail || parsed.message,
-            })
-            throw new Error(parsed.detail || parsed.message || 'Backend processing failed')
-          }
-        } catch (err: any) {
-          if (err.message.includes('Backend processing failed')) throw err
-        }
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '')
+        if (!line) dispatch()
+        else if (line.startsWith('event:')) currentEventName = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      }
+      if (done) {
+        if (buffer.startsWith('data:')) dataLines.push(buffer.slice(5).trimStart())
+        dispatch()
+        break
       }
     }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 
   if (!finalResult) {
@@ -176,6 +172,27 @@ async function consumeSseStream(
   }
 
   return finalResult
+}
+
+// Wake sleeping hosts before sending an upload. Never automatically repeat a POST.
+async function waitForBackend(onProgress: (event: PipelineProgressEvent) => void, signal?: AbortSignal) {
+  onProgress({ stage: 'preparing', message: 'Connecting to the analysis server...', detail: 'A sleeping server may take about a minute to start.' })
+  const deadline = Date.now() + 90000
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted()
+    try {
+      const timeout = AbortSignal.timeout(15000)
+      const response = await fetch(`${API_BASE}/health`, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        cache: 'no-store',
+      })
+      if (response.ok) return
+    } catch {
+      signal?.throwIfAborted()
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+  }
+  throw new Error('The analysis server is unavailable. Please try again shortly.')
 }
 
 // ─── API Functions ────────────────────────────────────────────────
@@ -206,6 +223,8 @@ export async function analyzeContentStream(
     onProgress({ stage: 'done', message: 'Analysis complete', result: mockRes })
     return mockRes
   }
+
+  await waitForBackend(onProgress, signal)
 
   const formData = new FormData()
   formData.append('file', file)
@@ -256,6 +275,8 @@ export async function analyzeContentUrlStream(
     onProgress({ stage: 'done', message: 'Analysis complete', result: mockRes })
     return mockRes
   }
+
+  await waitForBackend(onProgress, signal)
 
   const response = await fetch(`${API_BASE}/analyze-url/stream`, {
     method: 'POST',
@@ -314,7 +335,8 @@ export const analyzeMeetingUrl = analyzeContentUrl
 
 export async function chatWithMeeting(
   contentId: string,
-  question: string
+  question: string,
+  transcript?: string
 ): Promise<string> {
   if (IS_DEMO_MODE) {
     return 'Based on the content transcript, the team agreed to accelerate delivery timelines and assign ownership to the core workstreams.'
@@ -323,7 +345,7 @@ export async function chatWithMeeting(
   const response = await fetch(`${API_BASE}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ meeting_id: contentId, question }),
+    body: JSON.stringify({ meeting_id: contentId, question, transcript }),
   })
 
   if (!response.ok) {
@@ -336,14 +358,14 @@ export async function chatWithMeeting(
 
 export function validateAudioFile(file: File): string | null {
   const ALLOWED_EXTENSIONS = ['.mp3', '.mp4', '.wav', '.m4a', '.ogg', '.webm', '.mkv', '.mov', '.avi']
-  const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024 // 500 MB
+  const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024 // 100 MB
   const ext = '.' + file.name.split('.').pop()?.toLowerCase()
 
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
     return `That format isn't supported. Try MP3, MP4, WAV, M4A, WEBM or MKV.`
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    return `That recording is too large. Try a file under 500 MB.`
+    return `That recording is too large. Try a file under 100 MB.`
   }
   return null
 }
