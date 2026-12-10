@@ -1,34 +1,15 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { X, AlertCircle, ArrowLeft, Clock, Command } from 'lucide-react'
-import { StagePoem } from '@/components/processing/stage-poem'
 import { LiveSessionCard } from '@/components/processing/live-session-card'
-import { useContentStore, type RealStage } from '@/stores/content-store'
+import { useContentStore } from '@/stores/content-store'
 import { getContentTypeBadge } from '@/lib/content-helpers'
 import { Logo } from '@/components/layout/logo'
 import { HistoryDrawer } from '@/components/history/history-drawer'
 import { CommandPalette } from '@/components/shared/command-palette'
-
-const STAGE_ORDER: RealStage[] = [
-  'preparing',
-  'loading_model',
-  'transcribing',
-  'understanding',
-  'generating_report',
-  'done',
-]
-
-const STAGE_ITEMS = [
-  { label: 'Getting everything ready...' },
-  { label: 'Setting up Voxa for its first analysis...' },
-  { label: 'Listening carefully to every word...' },
-  { label: 'Finding the important moments...' },
-  { label: 'Putting your report together...' },
-  { label: 'Your report is ready.' },
-]
 
 export default function ProcessingPage() {
   const router = useRouter()
@@ -39,7 +20,10 @@ export default function ProcessingPage() {
   const processingStatus = useContentStore((s) => s.processingStatus)
   const processingError = useContentStore((s) => s.processingError)
   const activeStage = useContentStore((s) => s.activeStage)
-  const history = useContentStore((s) => s.history)
+  const stageMessage = useContentStore((s) => s.stageMessage)
+  const stageDetail = useContentStore((s) => s.stageDetail)
+  const observedStages = useContentStore((s) => s.observedStages)
+  const lastBackendResponseAt = useContentStore((s) => s.lastBackendResponseAt)
 
   const resetProcessing = useContentStore((s) => s.resetProcessing)
 
@@ -50,7 +34,7 @@ export default function ProcessingPage() {
 
   // Overall & Stage Timers
   useEffect(() => {
-    if (processingStatus === 'done') return
+    if (processingStatus !== 'processing') return
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1)
       setStageElapsedSeconds((prev) => prev + 1)
@@ -61,7 +45,7 @@ export default function ProcessingPage() {
   // Reset stage timer when activeStage changes
   useEffect(() => {
     setStageElapsedSeconds(0)
-  }, [activeStage])
+  }, [activeStage, stageMessage])
 
   // Navigate to /analysis/[id] when processing is done
   useEffect(() => {
@@ -72,13 +56,6 @@ export default function ProcessingPage() {
       return () => clearTimeout(timer)
     }
   }, [currentContent, processingStatus, processingError, router])
-
-  const currentStageIndex = Math.max(0, STAGE_ORDER.indexOf(activeStage))
-
-  const completedStages = useMemo(() => {
-    if (currentStageIndex <= 0) return []
-    return STAGE_ITEMS.slice(0, currentStageIndex).map((s) => s.label)
-  }, [currentStageIndex])
 
   const handleCancel = () => {
     resetProcessing()
@@ -112,7 +89,7 @@ export default function ProcessingPage() {
 
           <div className="flex flex-col gap-2">
             <h2 className="text-[22px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--color-text-primary)' }}>
-              We couldn't finish analyzing this content
+              Analysis completion could not be confirmed
             </h2>
             <p className="text-[15px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
               {processingError}
@@ -191,22 +168,23 @@ export default function ProcessingPage() {
 
       {/* Center Section — UNTOUCHED Approved StagePoem + Live Session Card */}
       <div className="my-auto relative z-10 flex flex-col items-center w-full py-8">
-        <StagePoem
-          currentStageIndex={currentStageIndex}
-          completedStages={completedStages}
-          stages={STAGE_ITEMS}
-        />
+        <div className="text-center max-w-[600px] px-3" role="status" aria-live="polite">
+          <h1 className="text-[26px] tracking-tight">{processingStatus === 'idle' ? 'No active analysis' : stageMessage || 'Waiting for a status update'}</h1>
+          <p className="mt-3 text-[14px] leading-relaxed text-[var(--color-text-secondary)]">{processingStatus === 'idle' ? 'This page has no active request. Return home to start an analysis.' : stageDetail}</p>
+        </div>
 
         {/* Live Session Card & Real Backend Activity (Appears Underneath StagePoem) */}
-        <LiveSessionCard
+        {processingStatus !== 'idle' && <LiveSessionCard
           activeStage={activeStage}
+          observedStages={observedStages}
+          lastBackendResponseAt={lastBackendResponseAt}
           sourceName={sourceName}
           sourceType={processingSourceType ?? 'recording'}
           durationSeconds={currentContent?.metadata?.duration_seconds}
           detectedLanguage={currentContent?.metadata?.detected_language}
           elapsedSeconds={elapsedSeconds}
           stageElapsedSeconds={stageElapsedSeconds}
-        />
+        />}
       </div>
 
       {/* History Drawer Modal */}

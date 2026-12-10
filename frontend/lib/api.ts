@@ -1,15 +1,35 @@
 import type { ContentAnalysis, SectionResult } from '@/types/content'
 import { detectSourceFromFile, detectSourceFromUrl, extractYoutubeId } from '@/lib/source-detector'
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
+export function getBackendApiUrl(
+  configured = process.env.NEXT_PUBLIC_API_URL,
+  hostname = typeof window === 'undefined' ? 'localhost' : window.location.hostname
+): string {
+  const isLocal = (host: string) => /^(localhost|127\.[0-9.]+|\[::1\]|0\.0\.0\.0)$/.test(host)
+  if (!configured?.trim() && !isLocal(hostname)) {
+    throw new Error('The hosted website has no backend URL configured. Set NEXT_PUBLIC_API_URL to the public HTTPS backend URL and redeploy the frontend.')
+  }
+  let url: URL
+  try { url = new URL(configured?.trim() || 'http://localhost:8000') }
+  catch { throw new Error('The backend URL is invalid. Set NEXT_PUBLIC_API_URL to a complete HTTPS URL and redeploy.') }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('The backend URL must be an HTTP(S) base URL without credentials, query parameters, or fragments.')
+  }
+  if (!isLocal(hostname) && (isLocal(url.hostname) || url.protocol !== 'https:')) {
+    throw new Error('The hosted website needs a public HTTPS backend URL. A localhost or HTTP-only backend cannot serve hosted visitors. Update NEXT_PUBLIC_API_URL and redeploy.')
+  }
+  return url.toString().replace(/\/+$/, '')
+}
+
 const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 
 export interface PipelineProgressEvent {
-  stage: 'preparing' | 'loading_model' | 'transcribing' | 'understanding' | 'generating_report' | 'done' | 'error'
+  stage: 'connecting' | 'uploading' | 'preparing' | 'loading_model' | 'transcribing' | 'understanding' | 'generating_report' | 'done' | 'error'
   message: string
   detail?: string
   result?: ContentAnalysis
   error?: string
+  heartbeat?: boolean
 }
 
 // ─── Default Mock Content (Isolated for Demo Mode ONLY) ───────────
@@ -113,7 +133,8 @@ export const MOCK_MEETING = MOCK_CONTENT
 
 export async function consumeSseStream(
   response: Response,
-  onProgress: (event: PipelineProgressEvent) => void
+  onProgress: (event: PipelineProgressEvent) => void,
+  options: { idleTimeoutMs?: number; totalTimeoutMs?: number } = {}
 ): Promise<ContentAnalysis> {
   if (!response.body) {
     throw new Error('Response body stream is empty.')
@@ -126,16 +147,20 @@ export async function consumeSseStream(
 
   let currentEventName = 'message'
   let dataLines: string[] = []
+  const startedAt = Date.now()
+  let latest: PipelineProgressEvent = { stage: 'preparing', message: 'Waiting for the server to report progress' }
 
   const dispatch = () => {
     if (!dataLines.length) return
     const parsed = JSON.parse(dataLines.join('\n'))
     dataLines = []
     if (currentEventName === 'progress') {
-      onProgress({ stage: parsed.stage, message: parsed.message, detail: parsed.detail })
+      latest = { stage: parsed.stage, message: parsed.message, detail: parsed.detail }
+      onProgress(latest)
     } else if (currentEventName === 'result') {
       finalResult = parsed as ContentAnalysis
-      onProgress({ stage: 'done', message: 'Analysis complete', result: finalResult })
+      const failed = ['summary', 'key_decisions', 'action_items', 'questions'].some(key => parsed[key]?.status === 'FAILED')
+      onProgress({ stage: 'done', message: failed ? 'Report available with section errors' : 'Report received', result: finalResult })
     } else if (currentEventName === 'error') {
       const message = parsed.detail || parsed.message || 'Backend processing failed'
       onProgress({ stage: 'error', message: parsed.message || 'Processing failed', error: message })
@@ -146,13 +171,25 @@ export async function consumeSseStream(
 
   try {
     while (true) {
-      const { value, done } = await reader.read()
+      const remaining = (options.totalTimeoutMs ?? 600000) - (Date.now() - startedAt)
+      if (remaining <= 0) throw new Error('Analysis did not finish within 10 minutes. Its completion could not be confirmed. Please try a shorter recording.')
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const { value, done } = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(remaining <= (options.idleTimeoutMs ?? 45000)
+            ? 'Analysis exceeded the time limit. Its completion could not be confirmed.'
+            : 'The server stopped sending updates. The connection may have been interrupted; analysis completion could not be confirmed.')),
+            Math.min(options.idleTimeoutMs ?? 45000, remaining))
+        }),
+      ]).finally(() => clearTimeout(timer))
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const rawLine of lines) {
         const line = rawLine.replace(/\r$/, '')
-        if (!line) dispatch()
+        if (line.startsWith(':')) onProgress({ ...latest, heartbeat: true })
+        else if (!line) dispatch()
         else if (line.startsWith('event:')) currentEventName = line.slice(6).trim()
         else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
       }
@@ -175,24 +212,58 @@ export async function consumeSseStream(
 }
 
 // Wake sleeping hosts before sending an upload. Never automatically repeat a POST.
-async function waitForBackend(onProgress: (event: PipelineProgressEvent) => void, signal?: AbortSignal) {
-  onProgress({ stage: 'preparing', message: 'Connecting to the analysis server...', detail: 'A sleeping server may take about a minute to start.' })
-  const deadline = Date.now() + 90000
+export async function waitForBackend(onProgress: (event: PipelineProgressEvent) => void, signal?: AbortSignal) {
+  const apiBase = getBackendApiUrl()
+  const started = Date.now()
+  const deadline = started + 90000
   while (Date.now() < deadline) {
     signal?.throwIfAborted()
+    const elapsed = Math.floor((Date.now() - started) / 1000)
+    onProgress({ stage: 'connecting', message: elapsed === 0 ? 'Sending a backend wake-up request' : 'Waiting for backend startup or response',
+      detail: `Checking readiness (${elapsed}s). If the backend is sleeping, this request can trigger startup on supported hosts. Startup is not yet confirmed; analysis has not started.` })
+    let response: Response
     try {
-      const timeout = AbortSignal.timeout(15000)
-      const response = await fetch(`${API_BASE}/health`, {
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        cache: 'no-store',
+      response = await fetch(`${apiBase}/ready`, {
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000), cache: 'no-store',
       })
-      if (response.ok) return
     } catch {
       signal?.throwIfAborted()
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      continue
+    }
+    const data = await response.json().catch(() => null)
+    if (response.ok && data?.status === 'ready') return
+    if (data?.status === 'not_ready') {
+      throw new Error(`The backend is running but is not ready: ${(data.errors ?? []).join('; ')}. The site owner needs to fix the backend configuration.`)
+    }
+    if (response.status === 404 || (response.ok && data && data.status !== 'ready')) {
+      throw new Error('The backend readiness endpoint is missing or invalid. Check the API URL and deploy the updated backend.')
     }
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }
-  throw new Error('The analysis server is unavailable. Please try again shortly.')
+  throw new Error('The backend did not respond within 90 seconds. It may be offline, starting slowly, or blocked by a connection issue. Analysis has not started.')
+}
+
+async function requestAnalysis(path: string, init: RequestInit, onProgress: (event: PipelineProgressEvent) => void, signal?: AbortSignal) {
+  const controller = new AbortController()
+  const headerTimer = setTimeout(() => controller.abort(), 90000)
+  const timeout = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)])
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let response: Response
+  try {
+    response = await fetch(`${getBackendApiUrl()}${path}`, { ...init, signal: requestSignal })
+    clearTimeout(headerTimer)
+  } catch {
+    clearTimeout(headerTimer)
+    signal?.throwIfAborted()
+    throw new Error('The backend did not accept the request or the connection was interrupted. Analysis completion could not be confirmed. Please retry.')
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `The backend returned HTTP ${response.status}. Please retry shortly.`)
+  }
+  // A separate total timeout bounds processing after the response headers arrive.
+  return consumeSseStream(response, onProgress)
 }
 
 // ─── API Functions ────────────────────────────────────────────────
@@ -229,18 +300,8 @@ export async function analyzeContentStream(
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(`${API_BASE}/analyze/stream`, {
-    method: 'POST',
-    body: formData,
-    signal,
-  })
-
-  if (!response.ok) {
-    const errText = await response.text()
-    throw new Error(errText || `Backend returned status ${response.status}`)
-  }
-
-  return consumeSseStream(response, onProgress)
+  onProgress({ stage: 'uploading', message: 'Sending the recording to the backend', detail: 'Waiting for the server to confirm receipt. Audio processing has not been confirmed yet.' })
+  return requestAnalysis('/analyze/stream', { method: 'POST', body: formData }, onProgress, signal)
 }
 
 export async function analyzeContentUrlStream(
@@ -278,19 +339,8 @@ export async function analyzeContentUrlStream(
 
   await waitForBackend(onProgress, signal)
 
-  const response = await fetch(`${API_BASE}/analyze-url/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
-    signal,
-  })
-
-  if (!response.ok) {
-    const errText = await response.text()
-    throw new Error(errText || `Backend returned status ${response.status}`)
-  }
-
-  return consumeSseStream(response, onProgress)
+  onProgress({ stage: 'uploading', message: 'Sending the media link to the backend', detail: 'Waiting for the server to confirm the request.' })
+  return requestAnalysis('/analyze-url/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }, onProgress, signal)
 }
 
 export async function retryTranscriptSections(transcript: string): Promise<{
@@ -308,7 +358,7 @@ export async function retryTranscriptSections(transcript: string): Promise<{
     }
   }
 
-  const response = await fetch(`${API_BASE}/analyze-transcript`, {
+  const response = await fetch(`${getBackendApiUrl()}/analyze-transcript`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ transcript }),
@@ -342,7 +392,7 @@ export async function chatWithMeeting(
     return 'Based on the content transcript, the team agreed to accelerate delivery timelines and assign ownership to the core workstreams.'
   }
 
-  const response = await fetch(`${API_BASE}/chat`, {
+  const response = await fetch(`${getBackendApiUrl()}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ meeting_id: contentId, question, transcript }),

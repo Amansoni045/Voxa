@@ -78,7 +78,7 @@ The container restarts after process exits and Docker/host restarts (`restart: u
 - Uploads are capped at 100 MB. Audio is converted to 16 kHz mono and sent in ten-minute chunks (about 19.2 MB each, below Groq's 25 MB free upload limit). FFmpeg decodes and splits recordings incrementally to keep memory use bounded; long recordings still require temporary disk space and API quota.
 - Transcription errors now fail the job instead of producing a silently incomplete transcript. Failed report sections can be retried from the existing transcript.
 - Q&A uses the current transcript and configured LLM. It no longer returns a placeholder answer. Q&A includes the first 12,000 transcript characters; questions about later material may not be answerable.
-- History currently stores report metadata in the browser. Full reports/transcripts are not restored after refresh; download reports you need to keep. Durable shared history needs a database and object storage.
+- New reports and transcripts are saved in browser history and can be restored after refresh. Older entries containing only metadata show an unavailable-content warning, rather than pretending no decisions or action items were found. Browser storage is device-specific and limited; download important reports. Durable shared history needs a database and object storage.
 - YouTube may block data-center IPs or require authentication. File upload is the more predictable demonstration path.
 - Startup cleanup only touches Voxa's downloads directory, rather than deleting old files throughout the operating system's temporary directory.
 - Use an external monitor on `/ready` and enable host failure alerts. Also run an occasional short recording test: health endpoints alone cannot prove that model calls work.
@@ -101,3 +101,29 @@ npm run build
 ```
 
 Backend tests use mocked inference; they do not consume provider quota. Frontend tests cover fragmented SSE messages, UTF-8, error propagation, and disconnected streams.
+
+## Honest processing status
+
+Opening the home page automatically sends a `/ready` request to trigger startup on hosts that wake sleeping services when traffic arrives. It retries for up to about 90 seconds, displays the startup/response wait, and confirms readiness only after a successful response. The home page checks again every 30 seconds without overlapping wake-up attempts, and shows the check time. A browser request cannot restart a crashed or manually stopped process; that requires the host’s restart policy. This confirms server reachability and configuration, not provider credentials or model uptime. If the check fails, the UI says the backend may be starting, offline, or unreachable; it never assumes a cold start.
+
+Before sending an analysis request, the frontend waits up to about 90 seconds for readiness. The processing screen displays the status text emitted by the real worker, including audio preparation, transcription, and each analysis section. Unknown duration and language are shown as “Not reported.” Steps advance on actual callbacks, rather than elapsed time. Stream heartbeats update the last-response timestamp without advancing the work.
+
+After 45 seconds without a new step/status message, a notice says no new progress was reported. After 45 seconds without stream data, the frontend reports an interrupted or stalled connection. Requests have a ten-minute total limit; reaching that limit means completion could not be confirmed, not proof that the backend stopped. Cancel aborts the browser request and ignores late results; an already-running provider call may finish on the backend while files are safely cleaned up.
+
+## Current public deployment
+
+Frontend: https://voxa-two-jade.vercel.app/
+
+Backend: https://voxa-api-pldo.onrender.com/
+
+The public frontend inspected on December 11, 2026 still contained an unset `NEXT_PUBLIC_API_URL` with a `http://localhost:8000` fallback and did not include the latest wake-up UI. It needs a new deployment with the actual public backend URL. The updated frontend rejects missing, local-only, or non-HTTPS API URLs when accessed from a public hostname and explains how to fix the configuration.
+
+The Render blueprint now checks `/ready` before routing traffic to a deployment and permits this Vercel frontend origin through CORS. The blueprint remains on the free plan until you explicitly choose another plan; it cannot guarantee an always-running instance.
+
+After deploying the backend and setting `NEXT_PUBLIC_API_URL` in Vercel **before rebuilding**, check the connection with:
+
+```sh
+python3 scripts/check_deployment.py https://voxa-two-jade.vercel.app https://voxa-api-pldo.onrender.com
+```
+
+This verifies reachability, readiness, and CORS preflight without consuming model quota. Then upload a short recording through the public frontend to confirm actual inference. A successful local test does not verify the hosted deployment.

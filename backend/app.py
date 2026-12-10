@@ -1,3 +1,4 @@
+import wave
 from backend.audio.chunking import process_audio_input
 from backend.audio.transcription import transcribe_all
 from backend.llm.analysis import process_transcript_api
@@ -6,21 +7,41 @@ from backend.shared.logger import get_logger
 
 logger = get_logger("voxa.app")
 
-def process_meeting(source: str, language: str = "auto"):
+def process_meeting(source: str, language: str = "auto", on_progress=None):
     """
     Process meeting audio file or URL end-to-end.
     Guarantees every temporary chunk file and intermediate WAV file is cleaned up
     in a finally block, even if transcription, Whisper, or LLM analysis fails.
     """
+    report = on_progress or (lambda *args: None)
     chunks = []
     intermediates = []
     try:
+        report("preparing", "Preparing audio", "The server is converting and splitting the uploaded recording.")
         chunks, intermediates = process_audio_input(source)
+        duration = 0
+        for chunk in chunks:
+            with wave.open(chunk, "rb") as audio:
+                duration += audio.getnframes() / audio.getframerate()
+        report("transcribing", "Transcribing speech", f"Audio prepared: {duration:.0f} seconds in {len(chunks)} chunk(s). Sending audio to the transcription service.")
         transcript = transcribe_all(chunks, language=language)
         if not transcript.strip():
             raise RuntimeError("No speech could be transcribed from this recording.")
-        analysis_result = process_transcript_api(transcript)
+        report("understanding", "Analyzing the transcript", "Transcription finished. Generating summary, decisions, action items, and questions.")
+        analysis_result = process_transcript_api(transcript, on_progress=report)
+        if analysis_result.get("success") is False:
+            raise RuntimeError((analysis_result.get("error") or {}).get("message", "Transcript analysis failed"))
+        sections = [analysis_result.get("data", {}).get(key, {}) for key in ("summary", "key_decisions", "action_items", "questions")]
+        if all(section.get("status") == "FAILED" for section in sections):
+            codes = {(section.get("developer_details") or {}).get("code") for section in sections}
+            if 429 in codes:
+                raise RuntimeError("The model provider's rate limit or free quota was reached. Please wait before retrying.")
+            if codes.intersection({401, 403}):
+                raise RuntimeError("The model provider rejected the backend API key or model permissions. The site owner needs to update the backend configuration.")
+            raise RuntimeError("Transcription finished, but the model provider could not generate any report sections. Please try again shortly.")
+        report("generating_report", "Assembling the report", "Analysis calls have finished. Preparing results, including any section errors.")
         return {
+            "metadata": {"duration_seconds": duration},
             "transcript": transcript,
             "analysis": analysis_result
         }

@@ -1,9 +1,11 @@
 'use client'
 
+import { startProcessingRequest } from '@/lib/processing-request'
 import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Clock, Command } from 'lucide-react'
+import { BackendStatus } from '@/components/shared/backend-status'
 import { Logo } from '@/components/layout/logo'
 import { UploadContainer } from '@/components/upload/upload-container'
 import { HistoryDrawer } from '@/components/history/history-drawer'
@@ -30,21 +32,27 @@ export default function HomePage() {
   const handleFile = useCallback(
     async (file: File) => {
       const sourceInfo = detectSourceFromFile(file)
-      setProcessingFile(file.name, sourceInfo.sourceType)
+      const request = startProcessingRequest()
       setCurrentContent(null)
+      setProcessingFile(file.name, sourceInfo.sourceType)
       router.push('/processing')
 
       try {
         const result = await analyzeContentStream(file, (progress) => {
+          if (request.signal.aborted) return
+          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
+          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
             setProcessingError(progress.message, progress.stage)
           } else {
             setActiveStage(progress.stage, progress.message, progress.detail)
           }
-        })
+        }, request.signal)
+        if (request.signal.aborted) return
         setCurrentContent(result)
         addHistoryItem(result)
       } catch (err: any) {
+        if (request.signal.aborted) return
         setProcessingError(
           err.message || "We couldn't analyze this file. Please make sure the Voxa backend is running.",
           'preparing'
@@ -57,21 +65,27 @@ export default function HomePage() {
   const handleUrl = useCallback(
     async (url: string) => {
       const sourceInfo = detectSourceFromUrl(url)
-      setProcessingUrl(url, sourceInfo.sourceType)
+      const request = startProcessingRequest()
       setCurrentContent(null)
+      setProcessingUrl(url, sourceInfo.sourceType)
       router.push('/processing')
 
       try {
         const result = await analyzeContentUrlStream(url, (progress) => {
+          if (request.signal.aborted) return
+          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
+          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
             setProcessingError(progress.message, progress.stage)
           } else {
             setActiveStage(progress.stage, progress.message, progress.detail)
           }
-        })
+        }, request.signal)
+        if (request.signal.aborted) return
         setCurrentContent(result)
         addHistoryItem(result)
       } catch (err: any) {
+        if (request.signal.aborted) return
         setProcessingError(
           err.message || "We couldn't analyze this link. Please check the URL or backend connection.",
           'preparing'
@@ -159,6 +173,8 @@ export default function HomePage() {
               {getHeroSubheading()}
             </p>
           </motion.div>
+
+          <BackendStatus />
 
           {/* Integrated Upload Container */}
           <motion.div variants={fadeInUp} className="w-full">

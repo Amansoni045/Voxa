@@ -99,6 +99,7 @@ export interface QAPair {
 }
 
 export interface HistoryItem {
+  fullContent?: ContentAnalysis
   id: string
   title: string
   sourceType: ContentType

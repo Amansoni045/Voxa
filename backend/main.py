@@ -83,7 +83,8 @@ def format_analysis_payload(res: dict, source_type: str, title_default: str, ext
     questions = format_section_response(data.get("questions"))
 
     meta = {
-        "duration_seconds": data.get("duration_seconds", 0),
+        **res.get("metadata", {}),
+        "duration_seconds": res.get("metadata", {}).get("duration_seconds"),
         "generation_timestamp": data.get("generation_timestamp"),
     }
     if extra_meta:
@@ -199,6 +200,29 @@ def readiness_check():
     })
 
 
+async def stream_processing(source):
+    queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    def report(stage, message, detail):
+        loop.call_soon_threadsafe(queue.put_nowait, {"stage": stage, "message": message, "detail": detail})
+    worker = asyncio.create_task(run_blocking(process_meeting, source, "auto", report))
+    try:
+        while not worker.done() or not queue.empty():
+            try:
+                update = await asyncio.wait_for(queue.get(), timeout=0.1)
+                yield ("progress", update)
+            except asyncio.TimeoutError:
+                continue
+        yield ("complete", await worker)
+    finally:
+        if not worker.done():
+            worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
+
+
 @app.post("/analyze", dependencies=[Depends(media_slot)])
 async def analyze_file(file: UploadFile = File(...)):
     """
@@ -241,41 +265,12 @@ async def analyze_file_stream(file: UploadFile = File(...)):
 
     async def event_generator() -> AsyncGenerator[str, None]:
         try:
-            yield format_sse("progress", {
-                "stage": "preparing",
-                "message": "Receiving & preparing audio file...",
-                "detail": f"Extracting high-fidelity audio stream from {file.filename or 'file'}",
-            })
-            await asyncio.sleep(0.2)
-
-            yield format_sse("progress", {
-                "stage": "loading_model",
-                "message": "Preparing speech recognition engine",
-                "detail": "Connecting to speech recognition service.",
-            })
-            await asyncio.sleep(0.2)
-
-            yield format_sse("progress", {
-                "stage": "transcribing",
-                "message": "Transcribing audio into text",
-                "detail": "Converting spoken audio patterns to text transcript",
-            })
-
-            res = await run_blocking(process_meeting, file_path)
-
-            yield format_sse("progress", {
-                "stage": "understanding",
-                "message": "Understanding content & distilling key ideas",
-                "detail": "Analyzing key decisions, action items, open questions, and summary",
-            })
-            await asyncio.sleep(0.2)
-
-            yield format_sse("progress", {
-                "stage": "generating_report",
-                "message": "Preparing your report...",
-                "detail": "Organizing insights into searchable knowledge",
-            })
-            await asyncio.sleep(0.2)
+            res = None
+            async for event, data in stream_processing(file_path):
+                if event == "progress":
+                    yield format_sse(event, data)
+                else:
+                    res = data
 
             payload = format_analysis_payload(res, "recording", file.filename or "Audio Recording")
             yield format_sse("result", payload)
@@ -351,34 +346,12 @@ async def analyze_url_stream(req: URLAnalyzeRequest):
 
             audio_path = await run_blocking(download_youtube_audio, url)
 
-            yield format_sse("progress", {
-                "stage": "loading_model",
-                "message": "Preparing speech recognition engine",
-                "detail": "Connecting to speech recognition service.",
-            })
-            await asyncio.sleep(0.2)
-
-            yield format_sse("progress", {
-                "stage": "transcribing",
-                "message": "Transcribing audio content",
-                "detail": "Converting spoken audio patterns to text transcript",
-            })
-
-            res = await run_blocking(process_meeting, audio_path)
-
-            yield format_sse("progress", {
-                "stage": "understanding",
-                "message": "Understanding content & distilling key ideas",
-                "detail": "Analyzing key decisions, action items, open questions, and summary",
-            })
-            await asyncio.sleep(0.2)
-
-            yield format_sse("progress", {
-                "stage": "generating_report",
-                "message": "Preparing your report...",
-                "detail": "Organizing insights into searchable knowledge",
-            })
-            await asyncio.sleep(0.2)
+            res = None
+            async for event, data in stream_processing(audio_path):
+                if event == "progress":
+                    yield format_sse(event, data)
+                else:
+                    res = data
 
             source_type = "youtube" if "youtube.com" in url or "youtu.be" in url else "recording"
             payload = format_analysis_payload(res, source_type, "Media Link Analysis", {"originalUrl": url})

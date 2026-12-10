@@ -100,6 +100,62 @@ class BackendTests(unittest.TestCase):
                 self.assertEqual(process_meeting(source)['transcript'], 'A real transcript')
             self.assertEqual(os.listdir(directory), ['sample.wav'])
 
+    def test_processing_reports_actual_work_in_order(self):
+        from backend.app import process_meeting
+        updates = []
+        def report(stage, message, detail):
+            updates.append(stage)
+        def transcribe(*args, **kwargs):
+            self.assertEqual(updates[-1], 'transcribing')
+            return 'Maya owns the launch.'
+        def analyze(*args, **kwargs):
+            self.assertEqual(updates[-1], 'understanding')
+            return {'success': True, 'data': {}}
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, 'sample.wav')
+            with wave.open(source, 'wb') as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                audio.writeframes(b'\0\0' * 16000)
+            with patch('backend.app.transcribe_all', side_effect=transcribe), patch('backend.app.process_transcript_api', side_effect=analyze):
+                result = process_meeting(source, on_progress=report)
+            self.assertEqual(updates, ['preparing', 'transcribing', 'understanding', 'generating_report'])
+            self.assertEqual(result['metadata']['duration_seconds'], 1)
+            self.assertEqual(os.listdir(directory), ['sample.wav'])
+
+    def test_stream_transmits_callbacks_from_the_worker(self):
+        def processing(source, language, report):
+            report('preparing', 'Preparing audio', 'Converting audio')
+            report('transcribing', 'Transcribing speech', 'Provider requested')
+            report('understanding', 'Generating summary', 'Transcript is complete')
+            return {'transcript': 'hello', 'analysis': {'data': {}}}
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch('backend.main.process_meeting', side_effect=processing), TestClient(app) as client:
+            response = client.post('/analyze/stream', files={'file': ('a.wav', b'audio')})
+            body = response.text
+            self.assertLess(body.index('Preparing audio'), body.index('Transcribing speech'))
+            self.assertLess(body.index('Transcribing speech'), body.index('Generating summary'))
+            self.assertLess(body.index('Generating summary'), body.index('event: result'))
+            self.assertNotIn('loading_model', body)
+
+    def test_provider_quota_failure_is_not_reported_as_complete(self):
+        from backend.app import process_meeting
+        updates = []
+        failure = {'status': 'FAILED', 'developer_details': {'code': 429}}
+        analysis = {'success': True, 'data': {key: failure for key in ['summary', 'key_decisions', 'action_items', 'questions']}}
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, 'sample.wav')
+            with wave.open(source, 'wb') as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                audio.writeframes(b'\0\0' * 16000)
+            with patch('backend.app.transcribe_all', return_value='hello'), patch('backend.app.process_transcript_api', return_value=analysis):
+                with self.assertRaisesRegex(RuntimeError, 'quota'):
+                    process_meeting(source, on_progress=lambda stage, *args: updates.append(stage))
+            self.assertNotIn('generating_report', updates)
+            self.assertEqual(os.listdir(directory), ['sample.wav'])
+
     def test_stream_wrapper_preserves_events(self):
         async def run():
             async def events():

@@ -3,7 +3,7 @@ services:
     name: voxa-api
     runtime: docker
     plan: free
-    healthCheckPath: /health
+    healthCheckPath: /ready
     envVars:
       - key: GROQ_API_KEY
         sync: false
@@ -12,4 +12,4 @@ services:
       - key: TRANSCRIPTION_PROVIDER
         value: groq
       - key: CORS_ORIGINS
-        sync: false
+        value: https://voxa-two-jade.vercel.app

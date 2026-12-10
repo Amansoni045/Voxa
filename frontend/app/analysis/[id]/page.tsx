@@ -42,17 +42,20 @@ export default function AnalysisPage() {
 
   // Restore content from history if available, or load demo mode ONLY if explicitly enabled
   useEffect(() => {
-    if (!currentContent && contentId) {
+    if ((!currentContent || currentContent.id !== contentId) && contentId) {
       const historicalMatch = history.find((item) => item.id === contentId)
-      if (historicalMatch) {
+      if (historicalMatch?.fullContent) {
+        setCurrentContent(historicalMatch.fullContent)
+      } else if (historicalMatch) {
+        const unavailable = { status: 'FAILED' as const, reason: 'Only metadata was saved for this older report. Analyze the original recording again to restore its contents.' }
         setCurrentContent({
           id: historicalMatch.id,
           title: historicalMatch.title,
           sourceType: historicalMatch.sourceType,
-          summary: 'No summary text available.',
-          action_items: '',
-          key_decisions: '',
-          questions: '',
+          summary: unavailable,
+          action_items: unavailable,
+          key_decisions: unavailable,
+          questions: unavailable,
           metadata: {
             duration_seconds: historicalMatch.duration_seconds,
             channelName: historicalMatch.channelName,

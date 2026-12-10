@@ -1,9 +1,12 @@
+import { cancelProcessingRequest } from '@/lib/processing-request'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { getSectionResult, type ContentAnalysis, type HistoryItem, type QAPair, type ContentType, type ProcessingStatus } from '@/types/content'
 import { generateId } from '@/lib/utils'
 
 export type RealStage =
+  | 'connecting'
+  | 'uploading'
   | 'preparing'
   | 'loading_model'
   | 'transcribing'
@@ -29,6 +32,9 @@ interface ContentStore {
   processingError: string | null
 
   activeStage: RealStage
+  observedStages: RealStage[]
+  lastBackendResponseAt: number | null
+  markBackendResponse: () => void
   stageMessage: string
   stageDetail: string | null
   failedStage: string | null
@@ -104,7 +110,10 @@ export const useContentStore = create<ContentStore>()(
       processingStatus: 'idle',
       processingError: null,
 
-      activeStage: 'preparing',
+      observedStages: [],
+      lastBackendResponseAt: null,
+      markBackendResponse: () => set({ lastBackendResponseAt: Date.now() }),
+      activeStage: 'connecting',
       stageMessage: 'Initializing analysis...',
       stageDetail: null,
       failedStage: null,
@@ -113,12 +122,15 @@ export const useContentStore = create<ContentStore>()(
       setProcessingFile: (name, sourceType = 'recording') =>
         set({
           processingFile: name,
+          processingUrl: null,
           processingSourceType: sourceType,
           processingStatus: name ? 'processing' : 'idle',
           processingError: null,
-          activeStage: 'preparing',
-          stageMessage: 'Receiving file...',
-          stageDetail: 'Preparing audio for processing',
+          activeStage: 'connecting',
+          observedStages: [],
+          lastBackendResponseAt: null,
+          stageMessage: 'Connecting to the backend',
+          stageDetail: 'Analysis has not started.',
           failedStage: null,
           isBackgrounded: false,
         }),
@@ -126,12 +138,15 @@ export const useContentStore = create<ContentStore>()(
       setProcessingUrl: (url, sourceType = 'youtube') =>
         set({
           processingUrl: url,
+          processingFile: null,
           processingSourceType: sourceType,
           processingStatus: url ? 'processing' : 'idle',
           processingError: null,
-          activeStage: 'preparing',
-          stageMessage: 'Fetching URL media...',
-          stageDetail: 'Downloading media stream',
+          activeStage: 'connecting',
+          observedStages: [],
+          lastBackendResponseAt: null,
+          stageMessage: 'Connecting to the backend',
+          stageDetail: 'Analysis has not started.',
           failedStage: null,
           isBackgrounded: false,
         }),
@@ -147,6 +162,7 @@ export const useContentStore = create<ContentStore>()(
       setActiveStage: (stage, message, detail) =>
         set({
           activeStage: stage,
+          observedStages: get().observedStages.includes(stage) ? get().observedStages : [...get().observedStages, stage],
           stageMessage: message,
           stageDetail: detail ?? null,
           processingStatus: stage === 'done' ? 'done' : stage === 'error' ? 'error' : 'processing',
@@ -154,7 +170,8 @@ export const useContentStore = create<ContentStore>()(
 
       setIsBackgrounded: (isBg) => set({ isBackgrounded: isBg }),
 
-      resetProcessing: () =>
+      resetProcessing: () => {
+        cancelProcessingRequest()
         set({
           processingFile: null,
           processingUrl: null,
@@ -162,16 +179,20 @@ export const useContentStore = create<ContentStore>()(
           processingStatus: 'idle',
           processingError: null,
           activeStage: 'preparing',
+          observedStages: [],
+          lastBackendResponseAt: null,
           stageMessage: '',
           stageDetail: null,
           failedStage: null,
           isBackgrounded: false,
-        }),
+        })
+      },
 
       history: [],
       recentMeetings: [],
       addHistoryItem: (content) => {
         const item: HistoryItem = {
+          fullContent: content,
           id: content.id,
           title: content.title,
           sourceType: content.sourceType,
