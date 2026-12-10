@@ -15,6 +15,13 @@ class YouTubeTests(unittest.TestCase):
         self.assertNotIn('yt-dlp', message)
         self.assertNotIn('github.com', message)
 
+    def test_server_rejection_is_reported_even_if_final_error_is_generic(self):
+        error = RuntimeError('Failed to extract any player response')
+        message = download_error_message(error, ['Unable to download webpage: HTTP Error 429: Too Many Requests'])
+        self.assertIn('YouTube is refusing', message)
+        self.assertIn('upload the video or audio file', message)
+        self.assertNotIn('429', message)
+
     def test_private_video_and_timeout_have_specific_messages(self):
         self.assertIn('requires sign-in', download_error_message(RuntimeError('Private video')))
         self.assertIn('timed out', download_error_message(TimeoutError('Connection timed out')))

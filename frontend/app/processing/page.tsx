@@ -89,7 +89,7 @@ export default function ProcessingPage() {
 
           <div className="flex flex-col gap-2">
             <h2 className="text-[22px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--color-text-primary)' }}>
-              We couldn’t complete your request
+              {processingError.toLowerCase().includes('youtube') ? 'YouTube download unavailable' : 'We couldn’t complete your request'}
             </h2>
             <p className="text-[15px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
               {processingError}
@@ -103,7 +103,7 @@ export default function ProcessingPage() {
               style={{ color: 'var(--color-text-primary)' }}
             >
               <ArrowLeft size={15} />
-              <span>Return Home & Try Again</span>
+              <span>{processingError.toLowerCase().includes('youtube') ? 'Upload a video or audio file instead' : 'Return home'}</span>
             </button>
           </div>
         </motion.div>

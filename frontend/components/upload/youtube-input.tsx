@@ -83,6 +83,10 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
         </button>
       </div>
 
+      <p className="text-[12px] leading-relaxed text-[var(--color-text-secondary)]">
+        Some YouTube videos prevent server downloads. If your link fails, upload the audio/video file instead.
+      </p>
+
       {/* Error */}
       <AnimatePresence>
         {error && (

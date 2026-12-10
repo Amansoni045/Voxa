@@ -141,3 +141,5 @@ References: https://render.com/docs/free and https://docs.github.com/en/actions/
 The Docker backend installs Node.js and `yt-dlp[default]`, including the EJS scripts required for current YouTube support. The downloader explicitly enables Node, downloads audio once, and lets the audio pipeline handle conversion. Technical download traces stay in backend logs; visitors see plain-language explanations and a file-upload alternative.
 
 Some videos require sign-in, have regional/age restrictions, or reject cloud-server downloads. These can still fail even while the backend is healthy. A periodic keep-alive request does not solve a YouTube download restriction.
+
+The runtime is pinned to the official Node.js 22 Docker image because yt-dlp's EJS integration requires Node 22 or later. Build logs print the runtime version. YouTube HTTP 429/403 responses are captured from downloader warnings and shown as a server-download refusal with a file-upload alternative; they are not treated as an LLM failure or fixed by keep-alive.
