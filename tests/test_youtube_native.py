@@ -1,0 +1,68 @@
+import json
+import unittest
+from unittest.mock import Mock, patch
+from fastapi.testclient import TestClient
+from backend.config.settings import Settings
+from backend.audio.youtube import MediaDownloadError
+from backend.audio.youtube_analysis import canonical_youtube_url, process_youtube_url
+from backend.main import app
+
+
+REPORT = {
+    'accessible': True, 'reason': '', 'title': 'Launch review',
+    'summary': 'The team approved the launch.', 'key_decisions': 'Approve launch.',
+    'action_items': '', 'questions': '', 'transcript': 'We approve the launch.',
+}
+
+
+def response(report=REPORT, status=200, finish='STOP'):
+    result = Mock(status_code=status, ok=status == 200)
+    result.json.return_value = {'candidates': [{'finishReason': finish, 'content': {'parts': [{'text': json.dumps(report)}]}}]}
+    return result
+
+
+class NativeYouTubeTests(unittest.TestCase):
+    def test_canonical_urls_and_rejection_of_other_hosts(self):
+        for url in ['https://youtu.be/1aA1WGON49E?t=5', 'https://www.youtube.com/shorts/1aA1WGON49E', 'https://www.youtube.com/watch?v=1aA1WGON49E&list=extra']:
+            self.assertEqual(canonical_youtube_url(url), 'https://www.youtube.com/watch?v=1aA1WGON49E')
+        for url in ['https://youtube.com.evil.test/watch?v=1aA1WGON49E', 'file:///tmp/a', 'https://youtube.com/watch?v=bad']:
+            with self.assertRaises(MediaDownloadError):
+                canonical_youtube_url(url)
+
+    def test_native_video_request_never_downloads_audio(self):
+        events = []
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.requests.post', return_value=response()) as post, patch('backend.audio.youtube_analysis.download_youtube_audio') as download:
+            result = process_youtube_url('https://youtu.be/1aA1WGON49E', on_progress=lambda stage, *args: events.append(stage))
+            download.assert_not_called()
+            self.assertEqual(result['transcript'], REPORT['transcript'])
+            self.assertEqual(result['analysis']['data']['action_items']['status'], 'EMPTY')
+            self.assertEqual(events, ['understanding', 'generating_report'])
+            args = post.call_args.kwargs
+            self.assertEqual(args['json']['contents'][0]['parts'][0]['fileData']['fileUri'], 'https://www.youtube.com/watch?v=1aA1WGON49E')
+            self.assertNotIn('test-key', post.call_args.args[0])
+            self.assertNotIn('duration_seconds', result['metadata'])
+
+    def test_free_quota_error_does_not_retry_through_downloader(self):
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.requests.post', return_value=response(status=429)), patch('backend.audio.youtube_analysis.download_youtube_audio') as download:
+            with self.assertRaisesRegex(MediaDownloadError, 'free video analysis limit'):
+                process_youtube_url('https://youtu.be/1aA1WGON49E')
+            download.assert_not_called()
+
+    def test_inaccessible_or_incomplete_video_is_not_reported_as_success(self):
+        for report, finish in [({**REPORT, 'accessible': False}, 'STOP'), (REPORT, 'MAX_TOKENS'), ({**REPORT, 'transcript': ''}, 'STOP')]:
+            with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.requests.post', return_value=response(report, finish=finish)):
+                with self.assertRaises(MediaDownloadError):
+                    process_youtube_url('https://youtu.be/1aA1WGON49E')
+
+    def test_streaming_endpoint_uses_native_provider_and_reports_actual_stages(self):
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch.object(Settings, 'GROQ_API_KEY', 'test-groq'), patch('backend.audio.youtube_analysis.requests.post', return_value=response()), patch('backend.audio.youtube_analysis.download_youtube_audio') as download, TestClient(app) as client:
+            result = client.post('/analyze-url/stream', json={'url': 'https://youtu.be/1aA1WGON49E'})
+            self.assertIn('event: result', result.text)
+            self.assertIn('Analyzing the YouTube video', result.text)
+            self.assertNotIn('Downloading media content', result.text)
+            self.assertIn('Launch review', result.text)
+            download.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

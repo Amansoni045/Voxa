@@ -143,3 +143,13 @@ The Docker backend installs Node.js and `yt-dlp[default]`, including the EJS scr
 Some videos require sign-in, have regional/age restrictions, or reject cloud-server downloads. These can still fail even while the backend is healthy. A periodic keep-alive request does not solve a YouTube download restriction.
 
 The runtime is pinned to the official Node.js 22 Docker image because yt-dlp's EJS integration requires Node 22 or later. Build logs print the runtime version. YouTube HTTP 429/403 responses are captured from downloader warnings and shown as a server-download refusal with a file-upload alternative; they are not treated as an LLM failure or fixed by keep-alive.
+
+## Native YouTube URL analysis with Gemini
+
+Set `GEMINI_API_KEY` as a backend-only secret to enable Google's native YouTube video input. `GEMINI_YOUTUBE_MODEL` defaults to `gemini-3.8-flash`, currently listed on Google's free tier. Use an AI Studio project without paid billing to keep usage restricted to the free allowance. The API key is never needed by visitors and must not be set as a `NEXT_PUBLIC_*` variable.
+
+With the key configured, YouTube links are sent directly to Gemini as video input. Render does not fetch the video using yt-dlp. One model request produces the transcript and report, with schema validation and clear quota/access errors. Only public YouTube URLs are accepted; URLs are normalized before sending them to the provider. Video duration is left unknown instead of estimated. File uploads continue using the existing Groq pipeline. Without the new key, the existing downloader remains the fallback until setup is complete.
+
+This path is not live-model verified until a Google key is configured and an actual hosted request succeeds. Google currently documents the YouTube URL feature as a free preview, with a free-tier limit of eight hours of YouTube input per day plus model/account quotas. Availability and pricing can change; review the account's limits. Free-tier inputs may be used to improve Google's products.
+
+References: https://ai.google.dev/gemini-api/docs/video-understanding#youtube and https://ai.google.dev/gemini-api/docs/pricing.

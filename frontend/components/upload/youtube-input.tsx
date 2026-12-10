@@ -84,7 +84,7 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
       </div>
 
       <p className="text-[12px] leading-relaxed text-[var(--color-text-secondary)]">
-        Some YouTube videos prevent server downloads. If your link fails, upload the audio/video file instead.
+        Paste a public YouTube video link. Private, unlisted, or restricted videos may not be accessible.
       </p>
 
       {/* Error */}

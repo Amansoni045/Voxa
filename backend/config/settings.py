@@ -6,6 +6,8 @@ load_dotenv()
 
 class Settings:
     LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq").lower()
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_YOUTUBE_MODEL = os.getenv("GEMINI_YOUTUBE_MODEL", "gemini-3.8-flash")
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b" if LLM_PROVIDER == "groq" else "mistral-small-latest")
     MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")

@@ -17,6 +17,7 @@ from backend.shared.ffmpeg_utils import is_ffmpeg_available
 from backend.shared.cleanup import cleanup_files, purge_old_temporary_files
 from backend.app import process_meeting
 from backend.audio.youtube import download_youtube_audio
+from backend.audio.youtube_analysis import process_youtube_url
 from backend.shared.errors import public_processing_error
 from backend.llm.analysis import process_transcript_api
 from backend.shared.logger import get_logger
@@ -198,15 +199,17 @@ def readiness_check():
         "llm_provider": Settings.LLM_PROVIDER, "model": Settings.LLM_MODEL,
         "transcription_provider": Settings.TRANSCRIPTION_PROVIDER,
         "errors": errors,
+        "youtube_provider": "gemini" if Settings.GEMINI_API_KEY else "download",
     })
 
 
-async def stream_processing(source):
+async def stream_processing(source, processor=None):
+    processor = processor or process_meeting
     queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
     def report(stage, message, detail):
         loop.call_soon_threadsafe(queue.put_nowait, {"stage": stage, "message": message, "detail": detail})
-    worker = asyncio.create_task(run_blocking(process_meeting, source, "auto", report))
+    worker = asyncio.create_task(run_blocking(processor, source, "auto", report))
     try:
         while not worker.done() or not queue.empty():
             try:
@@ -306,18 +309,12 @@ async def analyze_url(req: URLAnalyzeRequest):
     if not url:
         raise HTTPException(status_code=400, detail="URL is required")
 
-    audio_path = None
     try:
-        audio_path = await run_blocking(download_youtube_audio, url)
-        res = await run_blocking(process_meeting, audio_path)
-        source_type = "youtube" if "youtube.com" in url or "youtu.be" in url else "recording"
-        return format_analysis_payload(res, source_type, "Media Link Analysis", {"originalUrl": url})
+        res = await run_blocking(process_youtube_url, url)
+        return format_analysis_payload(res, "youtube", "YouTube Video Analysis", {"originalUrl": url})
     except Exception as e:
         logger.exception("Error in /analyze-url endpoint")
         raise HTTPException(status_code=500, detail=public_processing_error(e))
-    finally:
-        if audio_path:
-            cleanup_files([audio_path])
 
 
 @app.post("/analyze-url/stream", dependencies=[Depends(media_slot)])
@@ -337,18 +334,9 @@ async def analyze_url_stream(req: URLAnalyzeRequest):
         raise HTTPException(status_code=400, detail="URL is required")
 
     async def event_generator() -> AsyncGenerator[str, None]:
-        audio_path = None
         try:
-            yield format_sse("progress", {
-                "stage": "preparing",
-                "message": "Downloading media content...",
-                "detail": f"Fetching video/audio stream from {url}",
-            })
-
-            audio_path = await run_blocking(download_youtube_audio, url)
-
             res = None
-            async for event, data in stream_processing(audio_path):
+            async for event, data in stream_processing(url, processor=process_youtube_url):
                 if event == "progress":
                     yield format_sse(event, data)
                 else:
@@ -365,9 +353,6 @@ async def analyze_url_stream(req: URLAnalyzeRequest):
                 "message": "We couldn't download or analyze this URL.",
                 "detail": public_processing_error(e),
             })
-        finally:
-            if audio_path:
-                cleanup_files([audio_path])
 
     return StreamingResponse(with_heartbeats(event_generator()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
