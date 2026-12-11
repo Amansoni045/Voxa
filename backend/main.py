@@ -417,13 +417,16 @@ def _ask_gemini_fallback(system_prompt: str, question: str) -> str:
             models.append(fallback)
     last_err = None
     for model in models:
+        gen_config = {"maxOutputTokens": 512, "temperature": 0.2}
+        if any(tag in model.lower() for tag in ("gemini-3", "gemini-4")):
+            gen_config["thinkingConfig"] = {"thinkingLevel": "low"}
         response = requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             headers={"x-goog-api-key": Settings.GEMINI_API_KEY},
             json={
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": question}]}],
-                "generationConfig": {"maxOutputTokens": 512, "temperature": 0.2},
+                "generationConfig": gen_config,
             },
             timeout=(10, 45),
         )

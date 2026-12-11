@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
 import requests
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -75,102 +76,89 @@ def _extract_language_hint(text: str) -> str:
 
 
 def fetch_youtube_public_metadata(url: str) -> dict:
-    """Best-effort lightweight fetch of public YouTube title, channel, duration, and language without downloading media."""
+    """Best-effort parallel fetch of public YouTube title, channel, duration, and language without downloading media."""
     meta = {}
     parsed = urlparse(url)
     video_id = parse_qs(parsed.query).get("v", [""])[0]
-    try:
-        oembed = requests.get(
-            "https://www.youtube.com/oembed",
-            params={"url": url, "format": "json"},
-            timeout=3,
-        )
-        if oembed.ok:
-            data = oembed.json()
-            if data.get("title"):
-                meta["title"] = str(data["title"]).strip()
-            if data.get("author_name"):
-                meta["channelName"] = str(data["author_name"]).strip()
-            if data.get("thumbnail_url"):
-                meta["thumbnailUrl"] = str(data["thumbnail_url"]).strip()
-    except requests.RequestException:
-        pass
-    try:
-        page = requests.get(
-            url,
-            headers={
-                "Accept-Language": "en-US,en;q=0.9",
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+417; SOCS=CAI",
-            },
-            timeout=3,
-        )
-        if page.ok:
-            match = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', page.text)
-            if match and int(match.group(1)) > 0:
-                meta["duration_seconds"] = int(match.group(1))
-            else:
-                ms_match = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', page.text)
-                if ms_match and int(ms_match.group(1)) >= 1000:
-                    meta["duration_seconds"] = round(int(ms_match.group(1)) / 1000)
-                else:
-                    iso_secs = _parse_iso_duration(page.text)
-                    if iso_secs > 0:
-                        meta["duration_seconds"] = iso_secs
-            lang = _extract_language_hint(page.text)
-            if lang:
-                meta["detected_language"] = lang
-    except requests.RequestException:
-        pass
-    if ("duration_seconds" not in meta or "detected_language" not in meta) and video_id:
+    browser_headers = {
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+417; SOCS=CAI",
+    }
+
+    def get_oembed():
+        out = {}
         try:
-            embed = requests.get(
-                f"https://www.youtube.com/embed/{video_id}",
-                headers={
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+417; SOCS=CAI",
-                },
-                timeout=3,
-            )
-            if embed.ok:
-                if "duration_seconds" not in meta:
-                    match = re.search(r'"(?:lengthSeconds|video_duration)"\s*:\s*"?(\d+)"?', embed.text)
-                    if match and int(match.group(1)) > 0:
-                        meta["duration_seconds"] = int(match.group(1))
-                if "detected_language" not in meta:
-                    lang = _extract_language_hint(embed.text)
-                    if lang:
-                        meta["detected_language"] = lang
+            oembed = requests.get("https://www.youtube.com/oembed", params={"url": url, "format": "json"}, timeout=2)
+            if oembed.ok:
+                data = oembed.json()
+                if data.get("title"):
+                    out["title"] = str(data["title"]).strip()
+                if data.get("author_name"):
+                    out["channelName"] = str(data["author_name"]).strip()
+                if data.get("thumbnail_url"):
+                    out["thumbnailUrl"] = str(data["thumbnail_url"]).strip()
         except requests.RequestException:
             pass
-    if "duration_seconds" not in meta and video_id:
-        clients = [
-            {
-                "client": {"clientName": "IOS", "clientVersion": "19.29.1", "deviceMake": "Apple", "deviceModel": "iPhone16,2"},
-            },
-            {
-                "client": {"clientName": "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "clientVersion": "2.0"},
-                "thirdParty": {"embedUrl": "https://www.youtube.com/"},
-            },
-        ]
-        try:
-            with requests.Session() as session:
-                for client_ctx in clients:
-                    player = session.post(
-                        "https://www.youtube.com/youtubei/v1/player",
-                        json={"videoId": video_id, "context": client_ctx},
-                        headers={"Content-Type": "application/json", "Accept-Language": "en-US,en;q=0.9"},
-                        timeout=3,
-                    )
-                    if player.ok:
-                        details = (player.json() or {}).get("videoDetails") or {}
-                        secs = int(details.get("lengthSeconds") or 0)
-                        if secs > 0:
-                            meta["duration_seconds"] = secs
-                            break
-        except (requests.RequestException, ValueError, TypeError):
-            pass
+        return out
+
+    def get_watch_or_embed():
+        out = {}
+        targets = [url] + ([f"https://www.youtube.com/embed/{video_id}"] if video_id else [])
+        for target in targets:
+            try:
+                page = requests.get(target, headers=browser_headers, timeout=2)
+                if not page.ok:
+                    continue
+                if "duration_seconds" not in out:
+                    match = re.search(r'"(?:lengthSeconds|video_duration)"\s*:\s*"?(\d+)"?', page.text)
+                    if match and int(match.group(1)) > 0:
+                        out["duration_seconds"] = int(match.group(1))
+                    else:
+                        ms_match = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', page.text)
+                        if ms_match and int(ms_match.group(1)) >= 1000:
+                            out["duration_seconds"] = round(int(ms_match.group(1)) / 1000)
+                        else:
+                            iso_secs = _parse_iso_duration(page.text)
+                            if iso_secs > 0:
+                                out["duration_seconds"] = iso_secs
+                if "detected_language" not in out:
+                    lang = _extract_language_hint(page.text)
+                    if lang:
+                        out["detected_language"] = lang
+                if "duration_seconds" in out and "detected_language" in out:
+                    break
+            except requests.RequestException:
+                pass
+        if "duration_seconds" not in out and video_id:
+            clients = [
+                {"client": {"clientName": "IOS", "clientVersion": "19.29.1", "deviceMake": "Apple", "deviceModel": "iPhone16,2"}},
+                {"client": {"clientName": "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "clientVersion": "2.0"}, "thirdParty": {"embedUrl": "https://www.youtube.com/"}},
+            ]
+            try:
+                with requests.Session() as session:
+                    for client_ctx in clients:
+                        player = session.post(
+                            "https://www.youtube.com/youtubei/v1/player",
+                            json={"videoId": video_id, "context": client_ctx},
+                            headers={"Content-Type": "application/json", "Accept-Language": "en-US,en;q=0.9"},
+                            timeout=2,
+                        )
+                        if player.ok:
+                            details = (player.json() or {}).get("videoDetails") or {}
+                            secs = int(details.get("lengthSeconds") or 0)
+                            if secs > 0:
+                                out["duration_seconds"] = secs
+                                break
+            except (requests.RequestException, ValueError, TypeError):
+                pass
+        return out
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        oembed_fut = pool.submit(get_oembed)
+        details_fut = pool.submit(get_watch_or_embed)
+        meta.update(details_fut.result())
+        meta.update(oembed_fut.result())
     return meta
 
 
@@ -213,6 +201,14 @@ def _extract_gemini_error(response) -> str:
 
 
 def _post_gemini_video_request(model: str, url: str, schema: dict):
+    generation_config = {
+        "responseMimeType": "application/json",
+        "responseSchema": schema,
+        "maxOutputTokens": Settings.GEMINI_MAX_OUTPUT_TOKENS,
+        "mediaResolution": "MEDIA_RESOLUTION_LOW",
+    }
+    if any(tag in model.lower() for tag in ("gemini-3", "gemini-4")):
+        generation_config["thinkingConfig"] = {"thinkingLevel": "low"}
     try:
         return requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -222,7 +218,7 @@ def _post_gemini_video_request(model: str, url: str, schema: dict):
                     {"fileData": {"fileUri": url, "mimeType": "video/mp4"}},
                     {"text": VIDEO_PROMPT},
                 ]}],
-                "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "maxOutputTokens": Settings.GEMINI_MAX_OUTPUT_TOKENS},
+                "generationConfig": generation_config,
             },
             timeout=(15, 240),
         )

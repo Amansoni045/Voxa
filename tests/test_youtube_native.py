@@ -40,6 +40,8 @@ class NativeYouTubeTests(unittest.TestCase):
             args = post.call_args.kwargs
             self.assertEqual(args['json']['contents'][0]['parts'][0]['fileData']['fileUri'], 'https://www.youtube.com/watch?v=1aA1WGON49E')
             self.assertLessEqual(args['json']['generationConfig']['maxOutputTokens'], 6144)
+            self.assertEqual(args['json']['generationConfig']['mediaResolution'], 'MEDIA_RESOLUTION_LOW')
+            self.assertEqual(args['json']['generationConfig']['thinkingConfig'], {'thinkingLevel': 'low'})
             fields = list(args['json']['generationConfig']['responseSchema']['properties'])
             self.assertLess(fields.index('transcript'), fields.index('summary'))
             self.assertLess(fields.index('transcript'), fields.index('questions'))
