@@ -40,8 +40,8 @@ export function getProcessingSteps(
   return STANDARD_ACTIVITY
 }
 
-export function formatDurationLabel(seconds?: number): string {
-  if (!seconds || seconds <= 0) return 'Not reported'
+export function formatDurationLabel(seconds?: number, isProcessing = false): string {
+  if (!seconds || seconds <= 0) return isProcessing ? 'Detecting...' : 'Not reported'
   const total = Math.round(seconds)
   const hrs = Math.floor(total / 3600)
   const mins = Math.floor((total % 3600) / 60)
@@ -93,15 +93,21 @@ export function LiveSessionCard({ activeStage, observedStages, youtubeProvider, 
         <p className="mt-1">{lastBackendResponseAt
           ? `Last backend response: ${Math.max(0, Math.floor((Date.now() - lastBackendResponseAt) / 1000))}s ago. A response confirms the connection, not completion.`
           : 'No processing update has been received from the backend yet.'}</p>
-        {stageElapsedSeconds >= 45 && <p className="mt-2 text-amber-500">No new processing step has been reported for {stageElapsedSeconds}s. Completion time is unknown. You can keep waiting or cancel.</p>}
+        {stageElapsedSeconds >= 60 && (
+          <p className="mt-2 text-amber-500">
+            {lastBackendResponseAt && Date.now() - lastBackendResponseAt < 25000
+              ? `Still processing (${stageElapsedSeconds}s on this step). Longer videos can take 1–3 minutes; connection is active. You can keep waiting or cancel.`
+              : `No new processing update has been received for ${stageElapsedSeconds}s. Completion time is unknown. You can keep waiting or cancel.`}
+          </p>
+        )}
       </div>
       <div className="p-5 rounded-[20px] border border-[var(--color-border)] flex flex-col gap-3" style={{ backgroundColor: 'var(--color-surface)' }}>
         <h2 className="uppercase tracking-wider text-[12px]">Current request</h2>
         <p className="break-words font-medium" style={{ color: 'var(--color-text-primary)' }}>{sourceName}</p>
         <dl className="grid grid-cols-2 gap-3">
           <div><dt className="text-[var(--color-text-tertiary)]">Source</dt><dd>{channelName ? `${getContentTypeBadge(sourceType)} · ${channelName}` : getContentTypeBadge(sourceType)}</dd></div>
-          <div><dt className="text-[var(--color-text-tertiary)]">Duration</dt><dd>{formatDurationLabel(durationSeconds)}</dd></div>
-          <div><dt className="text-[var(--color-text-tertiary)]">Language</dt><dd>{detectedLanguage || 'Not reported'}</dd></div>
+          <div><dt className="text-[var(--color-text-tertiary)]">Duration</dt><dd>{formatDurationLabel(durationSeconds, activeStage !== 'done')}</dd></div>
+          <div><dt className="text-[var(--color-text-tertiary)]">Language</dt><dd>{detectedLanguage || (activeStage !== 'done' ? 'Detecting...' : 'Not reported')}</dd></div>
         </dl>
       </div>
       <div className="p-5 rounded-[20px] border border-[var(--color-border)] flex flex-col gap-3.5" style={{ backgroundColor: 'var(--color-surface)' }}>

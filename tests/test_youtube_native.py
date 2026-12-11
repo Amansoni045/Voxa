@@ -137,6 +137,13 @@ class NativeYouTubeTests(unittest.TestCase):
             self.assertEqual(meta['duration_seconds'], 135)
             self.assertEqual(meta['detected_language'], 'Hindi')
 
+        blocked_watch = Mock(ok=True, text='<html>Sign in to confirm you are not a bot</html>')
+        embed_html = Mock(ok=True, text='"lengthSeconds":"184","captionTracks":[{"languageCode":"en"}]')
+        with patch('backend.audio.youtube_analysis.requests.get', side_effect=[oembed_ok, blocked_watch, embed_html]):
+            meta = fetch_youtube_public_metadata('https://www.youtube.com/watch?v=1aA1WGON49E')
+            self.assertEqual(meta['duration_seconds'], 184)
+            self.assertEqual(meta['detected_language'], 'English')
+
         report = {**REPORT, 'detected_language': 'Hindi', 'duration_seconds': 142}
         with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.fetch_youtube_public_metadata', return_value={}), patch('backend.audio.youtube_analysis.requests.post', return_value=response(report)):
             result = process_youtube_url('https://youtu.be/1aA1WGON49E')

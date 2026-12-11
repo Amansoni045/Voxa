@@ -132,6 +132,7 @@ test('readiness forwards youtubeProvider and live session steps match active pip
   assert.equal(formatDurationLabel(272), '4m 32s')
   assert.equal(formatDurationLabel(45), '45s')
   assert.equal(formatDurationLabel(undefined), 'Not reported')
+  assert.equal(formatDurationLabel(undefined, true), 'Detecting...')
 
   const sseEvents = []
   await consume(response('event: progress\ndata: {"stage":"understanding","message":"Analyzing","metadata":{"duration_seconds":272,"title":"Demo"}}\n\nevent: result\ndata: {"id":"ok"}\n\n'), e => sseEvents.push(e))

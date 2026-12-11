@@ -1,9 +1,9 @@
 'use client'
 
-import { useRef, useCallback } from 'react'
+import { useRef, useCallback, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useYoutube } from '@/hooks/use-upload'
-import { ArrowRight, Link2 } from 'lucide-react'
+import { ArrowRight, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface YouTubeInputProps {
@@ -12,14 +12,22 @@ interface YouTubeInputProps {
 }
 
 export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
-  const { url, setUrl, error, handleSubmit, clearError } = useYoutube(onUrl)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const handleValidUrl = useCallback(
+    (validUrl: string) => {
+      setIsSubmitting(true)
+      onUrl(validUrl)
+    },
+    [onUrl]
+  )
+  const { url, setUrl, error, handleSubmit, clearError } = useYoutube(handleValidUrl)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter') handleSubmit()
+      if (e.key === 'Enter' && !isSubmitting) handleSubmit()
     },
-    [handleSubmit]
+    [handleSubmit, isSubmitting]
   )
 
   return (
@@ -57,6 +65,7 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
           ref={inputRef}
           type="url"
           value={url}
+          disabled={isSubmitting}
           onChange={(e) => {
             clearError()
             setUrl(e.target.value)
@@ -64,22 +73,22 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
           onKeyDown={handleKeyDown}
           placeholder="Paste a YouTube or audio link..."
           aria-label="YouTube or media recording URL"
-          className="flex-1 text-[15px] bg-transparent outline-none placeholder:opacity-40"
+          className="flex-1 text-[15px] bg-transparent outline-none placeholder:opacity-40 disabled:opacity-60"
           style={{ color: 'var(--color-text-primary)' }}
         />
 
         <button
           onClick={handleSubmit}
-          disabled={!url.trim()}
-          aria-label="Process link"
+          disabled={!url.trim() || isSubmitting}
+          aria-label={isSubmitting ? 'Starting analysis...' : 'Process link'}
           className={cn(
             'flex items-center justify-center w-8 h-8 rounded-[8px] transition-all duration-150',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]',
-            url.trim() ? 'cursor-pointer opacity-100' : 'cursor-not-allowed opacity-30'
+            url.trim() && !isSubmitting ? 'cursor-pointer opacity-100' : 'cursor-not-allowed opacity-40'
           )}
           style={{ backgroundColor: 'var(--color-accent)', color: 'white' }}
         >
-          <ArrowRight size={14} strokeWidth={2.5} />
+          {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} strokeWidth={2.5} />}
         </button>
       </div>
 

@@ -27,78 +27,74 @@ export default function HomePage() {
 
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
+  useEffect(() => {
+    router.prefetch('/processing')
+  }, [router])
+
+  const startAnalysis = useCallback(
+    async (
+      run: (onProgress: Parameters<typeof analyzeContentUrlStream>[1], signal: AbortSignal) => Promise<any>,
+      fallbackError: string,
+      signal: AbortSignal
+    ) => {
+      router.push('/processing')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (signal.aborted) return
+
+      try {
+        const result = await run((progress) => {
+          if (signal.aborted) return
+          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
+          if (progress.metadata) updateProcessingMetadata(progress.metadata)
+          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
+          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
+          if (progress.stage === 'error') {
+            setProcessingError(progress.message, progress.stage)
+          } else if (progress.stage === 'done' && progress.result) {
+            router.prefetch(`/analysis/${progress.result.id}`)
+            setCurrentContent(progress.result)
+          } else {
+            setActiveStage(progress.stage, progress.message, progress.detail)
+          }
+        }, signal)
+        if (signal.aborted) return
+        setCurrentContent(result)
+      } catch (err: any) {
+        if (signal.aborted) return
+        setProcessingError(err.message || fallbackError, 'preparing')
+      }
+    },
+    [router, setActiveStage, setCurrentContent, setProcessingError, setYoutubeProvider, updateProcessingMetadata]
+  )
+
   const handleFile = useCallback(
-    async (file: File) => {
+    (file: File) => {
       const sourceInfo = detectSourceFromFile(file)
       const request = startProcessingRequest()
       setCurrentContent(null)
       setProcessingFile(file.name, sourceInfo.sourceType)
-      router.push('/processing')
-
-      try {
-        const result = await analyzeContentStream(file, (progress) => {
-          if (request.signal.aborted) return
-          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
-          if (progress.metadata) updateProcessingMetadata(progress.metadata)
-          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
-          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
-          if (progress.stage === 'error') {
-            setProcessingError(progress.message, progress.stage)
-          } else if (progress.stage === 'done' && progress.result) {
-            router.prefetch(`/analysis/${progress.result.id}`)
-            setCurrentContent(progress.result)
-          } else {
-            setActiveStage(progress.stage, progress.message, progress.detail)
-          }
-        }, request.signal)
-        if (request.signal.aborted) return
-        setCurrentContent(result)
-      } catch (err: any) {
-        if (request.signal.aborted) return
-        setProcessingError(
-          err.message || "We couldn't analyze this file. Please make sure the Voxa backend is running.",
-          'preparing'
-        )
-      }
+      void startAnalysis(
+        (onProgress, signal) => analyzeContentStream(file, onProgress, signal),
+        "We couldn't analyze this file. Please make sure the Voxa backend is running.",
+        request.signal
+      )
     },
-    [router, setCurrentContent, setProcessingFile, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError]
+    [setCurrentContent, setProcessingFile, startAnalysis]
   )
 
   const handleUrl = useCallback(
-    async (url: string) => {
+    (url: string) => {
       const sourceInfo = detectSourceFromUrl(url)
       const request = startProcessingRequest()
       setCurrentContent(null)
       setProcessingUrl(url, sourceInfo.sourceType)
-      router.push('/processing')
-
-      try {
-        const result = await analyzeContentUrlStream(url, (progress) => {
-          if (request.signal.aborted) return
-          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
-          if (progress.metadata) updateProcessingMetadata(progress.metadata)
-          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
-          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
-          if (progress.stage === 'error') {
-            setProcessingError(progress.message, progress.stage)
-          } else if (progress.stage === 'done' && progress.result) {
-            router.prefetch(`/analysis/${progress.result.id}`)
-            setCurrentContent(progress.result)
-          } else {
-            setActiveStage(progress.stage, progress.message, progress.detail)
-          }
-        }, request.signal)
-        if (request.signal.aborted) return
-        setCurrentContent(result)
-      } catch (err: any) {
-        if (request.signal.aborted) return
-        setProcessingError(
-          err.message || "We couldn't analyze this link. Please check the URL or backend connection.",
-          'preparing'
-        )
-      }
+      void startAnalysis(
+        (onProgress, signal) => analyzeContentUrlStream(url, onProgress, signal),
+        "We couldn't analyze this link. Please check the URL or backend connection.",
+        request.signal
+      )
     },
-    [router, setCurrentContent, setProcessingUrl, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError]
+    [setCurrentContent, setProcessingUrl, startAnalysis]
   )
 
   // Global Keyboard Shortcuts
