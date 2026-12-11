@@ -1,7 +1,7 @@
 import { cancelProcessingRequest } from '@/lib/processing-request'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getSectionResult, type ContentAnalysis, type ContentMetadata, type HistoryItem, type QAPair, type ContentType, type ProcessingStatus } from '@/types/content'
+import { type ContentAnalysis, type ContentMetadata, type QAPair, type ContentType, type ProcessingStatus } from '@/types/content'
 import { generateId } from '@/lib/utils'
 
 export type RealStage =
@@ -50,26 +50,6 @@ interface ContentStore {
   setActiveStage: (stage: RealStage, message: string, detail?: string) => void
   setIsBackgrounded: (isBg: boolean) => void
   resetProcessing: () => void
-
-  // Persistent History system
-  history: HistoryItem[]
-  addHistoryItem: (content: ContentAnalysis) => void
-  removeHistoryItem: (id: string) => void
-  renameHistoryItem: (id: string, newTitle: string) => void
-  togglePinHistoryItem: (id: string) => void
-  toggleFavoriteHistoryItem: (id: string) => void
-  clearHistory: () => void
-
-  // Backward compatibility aliases
-  recentMeetings: HistoryItem[]
-  addRecentMeeting: (content: ContentAnalysis) => void
-  clearRecentMeetings: () => void
-
-  // History filtering & search
-  historySearchQuery: string
-  setHistorySearchQuery: (query: string) => void
-  historyFilterType: ContentType | 'all'
-  setHistoryFilterType: (type: ContentType | 'all') => void
 
   // Action item completion state
   completedItems: Record<string, boolean>
@@ -206,81 +186,6 @@ export const useContentStore = create<ContentStore>()(
         })
       },
 
-      history: [],
-      recentMeetings: [],
-      addHistoryItem: (content) => {
-        const item: HistoryItem = {
-          fullContent: content,
-          id: content.id,
-          title: content.title,
-          sourceType: content.sourceType,
-          date: new Date().toISOString(),
-          duration_seconds: content.metadata?.duration_seconds,
-          action_items_count: (() => {
-            const res = getSectionResult(content.action_items)
-            return res.status === 'SUCCESS' && res.content
-              ? res.content.split('\n\n').filter(Boolean).length
-              : 0
-          })(),
-          channelName: content.metadata?.channelName,
-          thumbnailUrl: content.metadata?.thumbnailUrl,
-          originalUrl: content.metadata?.originalUrl,
-          isPinned: false,
-          isFavorite: false,
-        }
-
-        set((state) => {
-          const updated = [
-            item,
-            ...state.history.filter((h) => h.id !== content.id),
-          ]
-          return {
-            history: updated,
-            recentMeetings: updated,
-          }
-        })
-      },
-      addRecentMeeting: (content) => get().addHistoryItem(content),
-
-      removeHistoryItem: (id) =>
-        set((state) => {
-          const updated = state.history.filter((h) => h.id !== id)
-          return { history: updated, recentMeetings: updated }
-        }),
-
-      renameHistoryItem: (id, newTitle) =>
-        set((state) => {
-          const updated = state.history.map((h) =>
-            h.id === id ? { ...h, title: newTitle } : h
-          )
-          return { history: updated, recentMeetings: updated }
-        }),
-
-      togglePinHistoryItem: (id) =>
-        set((state) => {
-          const updated = state.history.map((h) =>
-            h.id === id ? { ...h, isPinned: !h.isPinned } : h
-          )
-          return { history: updated, recentMeetings: updated }
-        }),
-
-      toggleFavoriteHistoryItem: (id) =>
-        set((state) => {
-          const updated = state.history.map((h) =>
-            h.id === id ? { ...h, isFavorite: !h.isFavorite } : h
-          )
-          return { history: updated, recentMeetings: updated }
-        }),
-
-      clearHistory: () => set({ history: [], recentMeetings: [] }),
-      clearRecentMeetings: () => get().clearHistory(),
-
-      historySearchQuery: '',
-      setHistorySearchQuery: (query) => set({ historySearchQuery: query }),
-
-      historyFilterType: 'all',
-      setHistoryFilterType: (type) => set({ historyFilterType: type }),
-
       completedItems: {},
       toggleItem: (id) =>
         set((state) => ({
@@ -309,7 +214,6 @@ export const useContentStore = create<ContentStore>()(
     {
       name: 'voxa-content-store-v2',
       partialize: (state) => ({
-        history: state.history,
         completedItems: state.completedItems,
         chatHistory: state.chatHistory,
       }),

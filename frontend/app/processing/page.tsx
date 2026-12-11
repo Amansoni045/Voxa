@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { X, AlertCircle, ArrowLeft, Clock, Command } from 'lucide-react'
+import { X, AlertCircle, ArrowLeft, Command } from 'lucide-react'
 import { LiveSessionCard } from '@/components/processing/live-session-card'
 import { useContentStore } from '@/stores/content-store'
 import { getContentTypeBadge } from '@/lib/content-helpers'
 import { Logo } from '@/components/layout/logo'
-import { HistoryDrawer } from '@/components/history/history-drawer'
 import { CommandPalette } from '@/components/shared/command-palette'
 
 export default function ProcessingPage() {
@@ -31,7 +30,6 @@ export default function ProcessingPage() {
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [stageElapsedSeconds, setStageElapsedSeconds] = useState(0)
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
   // Overall & Stage Timers
@@ -92,13 +90,22 @@ export default function ProcessingPage() {
 
           <div className="flex flex-col gap-2">
             <h2 className="text-[22px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--color-text-primary)' }}>
-              {processingError.toLowerCase().includes('model')
-                ? 'Model configuration error'
-                : processingError.toLowerCase().includes('youtube') && processingError.toLowerCase().includes('download')
-                ? 'YouTube download unavailable'
-                : processingError.toLowerCase().includes('youtube')
-                ? 'YouTube analysis unavailable'
-                : 'We couldn’t complete your request'}
+              {(() => {
+                const lower = processingError.toLowerCase()
+                if (lower.includes('outdated') || lower.includes('unsupported') || lower.includes('api key') || lower.includes('permissions')) {
+                  return 'Model configuration error'
+                }
+                if (lower.includes('overloaded') || lower.includes('high demand') || lower.includes('usage limit') || lower.includes('quota') || lower.includes('analysis limit')) {
+                  return 'Service temporarily busy'
+                }
+                if (lower.includes('youtube') && lower.includes('download')) {
+                  return 'YouTube download unavailable'
+                }
+                if (lower.includes('youtube')) {
+                  return 'YouTube analysis unavailable'
+                }
+                return 'We couldn’t complete your request'
+              })()}
             </h2>
             <p className="text-[15px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
               {processingError}
@@ -138,7 +145,7 @@ export default function ProcessingPage() {
         }}
       />
 
-      {/* Header — Logo + Cancel + History + Search (Background Experience) */}
+      {/* Header — Logo + Cancel + Search (Background Experience) */}
       <header className="w-full flex items-center justify-between z-20">
         <Logo size="md" />
 
@@ -151,16 +158,6 @@ export default function ProcessingPage() {
           >
             <Command size={13} />
             <span>Search & Commands</span>
-          </button>
-
-          <button
-            onClick={() => setIsHistoryOpen(true)}
-            aria-label="Open history workspace"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-[8px] border border-[var(--color-border)] text-[12px] font-medium transition-all hover:bg-[var(--color-surface-hover)]"
-            style={{ color: 'var(--color-text-primary)' }}
-          >
-            <Clock size={14} className="text-[var(--color-accent)]" />
-            <span>History</span>
           </button>
 
           <button
@@ -198,14 +195,10 @@ export default function ProcessingPage() {
         />}
       </div>
 
-      {/* History Drawer Modal */}
-      <HistoryDrawer isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} />
-
       {/* Command Palette Modal */}
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenAnalyzeAnother={() => {}}
       />
     </main>

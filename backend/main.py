@@ -411,29 +411,38 @@ def _select_relevant_transcript_context(transcript: str, question: str, max_char
 
 def _ask_gemini_fallback(system_prompt: str, question: str) -> str:
     import requests
-    response = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{Settings.GEMINI_YOUTUBE_MODEL}:generateContent",
-        headers={"x-goog-api-key": Settings.GEMINI_API_KEY},
-        json={
-            "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": question}]}],
-            "generationConfig": {"maxOutputTokens": 512, "temperature": 0.2},
-        },
-        timeout=(10, 45),
-    )
-    if not response.ok:
+    models = [Settings.GEMINI_YOUTUBE_MODEL]
+    for fallback in getattr(Settings, "GEMINI_YOUTUBE_FALLBACK_MODELS", ()):
+        if fallback and fallback not in models:
+            models.append(fallback)
+    last_err = None
+    for model in models:
+        response = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": Settings.GEMINI_API_KEY},
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": question}]}],
+                "generationConfig": {"maxOutputTokens": 512, "temperature": 0.2},
+            },
+            timeout=(10, 45),
+        )
+        if response.ok:
+            candidate = response.json().get("candidates", [])[0]
+            answer = "".join(part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought")).strip()
+            if answer:
+                return answer
+            last_err = RuntimeError("Empty answer from Gemini fallback.")
+            continue
         try:
             err_msg = (response.json().get("error") or {}).get("message", f"HTTP {response.status_code}")
         except Exception:
             err_msg = f"HTTP {response.status_code}"
-        err = RuntimeError(err_msg)
-        err.status_code = response.status_code
-        raise err
-    candidate = response.json().get("candidates", [])[0]
-    answer = "".join(part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought")).strip()
-    if not answer:
-        raise RuntimeError("Empty answer from Gemini fallback.")
-    return answer
+        last_err = RuntimeError(err_msg)
+        last_err.status_code = response.status_code
+        if response.status_code not in (500, 502, 503, 504):
+            raise last_err
+    raise last_err or RuntimeError("Gemini fallback failed.")
 
 
 @app.post("/chat", dependencies=[Depends(require_model)])

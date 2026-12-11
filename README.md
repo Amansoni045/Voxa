@@ -77,8 +77,8 @@ The container restarts after process exits and Docker/host restarts (`restart: u
 - Audio jobs are limited to one at a time per server process. A second visitor gets a retryable busy response. Run one Uvicorn worker on small instances. Public traffic beyond a small demo needs a job queue and shared storage.
 - Uploads are capped at 100 MB. Audio is converted to 16 kHz mono and sent in ten-minute chunks (about 19.2 MB each, below Groq's 25 MB free upload limit). FFmpeg decodes and splits recordings incrementally to keep memory use bounded; long recordings still require temporary disk space and API quota.
 - Transcription errors now fail the job instead of producing a silently incomplete transcript. Failed report sections can be retried from the existing transcript.
-- Q&A uses the current transcript and configured LLM. It no longer returns a placeholder answer. Q&A includes the first 12,000 transcript characters; questions about later material may not be answerable.
-- New reports and transcripts are saved in browser history and can be restored after refresh. Older entries containing only metadata show an unavailable-content warning, rather than pretending no decisions or action items were found. Browser storage is device-specific and limited; download important reports. Durable shared history needs a database and object storage.
+- Q&A uses the current transcript and configured LLM (with Gemini fallback when configured), selecting relevant transcript excerpts up to 7,500 characters so questions about any part of a recording can be answered.
+- Reports are held only in the active session; download any report you need to keep.
 - YouTube may block data-center IPs or require authentication. File upload is the more predictable demonstration path.
 - Startup cleanup only touches Voxa's downloads directory, rather than deleting old files throughout the operating system's temporary directory.
 - Use an external monitor on `/ready` and enable host failure alerts. Also run an occasional short recording test: health endpoints alone cannot prove that model calls work.

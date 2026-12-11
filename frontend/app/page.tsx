@@ -4,11 +4,10 @@ import { startProcessingRequest } from '@/lib/processing-request'
 import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { Clock, Command } from 'lucide-react'
+import { Command } from 'lucide-react'
 import { BackendStatus } from '@/components/shared/backend-status'
 import { Logo } from '@/components/layout/logo'
 import { UploadContainer } from '@/components/upload/upload-container'
-import { HistoryDrawer } from '@/components/history/history-drawer'
 import { CommandPalette } from '@/components/shared/command-palette'
 import { useContentStore } from '@/stores/content-store'
 import { analyzeContentStream, analyzeContentUrlStream } from '@/lib/api'
@@ -25,10 +24,7 @@ export default function HomePage() {
   const setYoutubeProvider = useContentStore((s) => s.setYoutubeProvider)
   const updateProcessingMetadata = useContentStore((s) => s.updateProcessingMetadata)
   const setProcessingError = useContentStore((s) => s.setProcessingError)
-  const addHistoryItem = useContentStore((s) => s.addHistoryItem)
-  const history = useContentStore((s) => s.history)
 
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
   const handleFile = useCallback(
@@ -54,7 +50,6 @@ export default function HomePage() {
         }, request.signal)
         if (request.signal.aborted) return
         setCurrentContent(result)
-        addHistoryItem(result)
       } catch (err: any) {
         if (request.signal.aborted) return
         setProcessingError(
@@ -63,7 +58,7 @@ export default function HomePage() {
         )
       }
     },
-    [router, setCurrentContent, setProcessingFile, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError, addHistoryItem]
+    [router, setCurrentContent, setProcessingFile, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError]
   )
 
   const handleUrl = useCallback(
@@ -89,7 +84,6 @@ export default function HomePage() {
         }, request.signal)
         if (request.signal.aborted) return
         setCurrentContent(result)
-        addHistoryItem(result)
       } catch (err: any) {
         if (request.signal.aborted) return
         setProcessingError(
@@ -98,7 +92,7 @@ export default function HomePage() {
         )
       }
     },
-    [router, setCurrentContent, setProcessingUrl, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError, addHistoryItem]
+    [router, setCurrentContent, setProcessingUrl, setActiveStage, setYoutubeProvider, updateProcessingMetadata, setProcessingError]
   )
 
   // Global Keyboard Shortcuts
@@ -107,9 +101,6 @@ export default function HomePage() {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
         setIsCommandPaletteOpen((prev) => !prev)
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'h') {
-        e.preventDefault()
-        setIsHistoryOpen((prev) => !prev)
       }
     }
 
@@ -119,7 +110,7 @@ export default function HomePage() {
 
   return (
     <main className="min-h-dvh flex flex-col" style={{ backgroundColor: 'var(--color-bg)' }}>
-      {/* Header — Logo + History + Command Palette */}
+      {/* Header — Logo + Command Palette */}
       <header className="flex items-center justify-between px-6 md:px-10 h-16 flex-shrink-0 border-b border-[var(--color-separator)]">
         <Logo size="md" />
 
@@ -136,22 +127,6 @@ export default function HomePage() {
             <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-[var(--color-zone)] border border-[var(--color-border)]">
               ⌘K
             </kbd>
-          </button>
-
-          {/* History trigger button */}
-          <button
-            onClick={() => setIsHistoryOpen(true)}
-            aria-label="Open history workspace"
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-[8px] border border-[var(--color-border)] text-[13px] font-medium transition-all hover:bg-[var(--color-surface-hover)]"
-            style={{ color: 'var(--color-text-primary)' }}
-          >
-            <Clock size={15} className="text-[var(--color-accent)]" />
-            <span>History</span>
-            {history.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[var(--color-accent-light)] text-[var(--color-accent)] font-semibold">
-                {history.length}
-              </span>
-            )}
           </button>
         </div>
       </header>
@@ -189,14 +164,10 @@ export default function HomePage() {
         </motion.div>
       </div>
 
-      {/* History Drawer Modal */}
-      <HistoryDrawer isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} />
-
       {/* Command Palette Modal */}
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenAnalyzeAnother={() => {}}
       />
     </main>

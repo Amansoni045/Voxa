@@ -98,21 +98,6 @@ export interface QAPair {
   timestamp: Date
 }
 
-export interface HistoryItem {
-  fullContent?: ContentAnalysis
-  id: string
-  title: string
-  sourceType: ContentType
-  date: Date | string
-  duration_seconds?: number
-  action_items_count: number
-  channelName?: string
-  thumbnailUrl?: string
-  originalUrl?: string
-  isPinned?: boolean
-  isFavorite?: boolean
-}
-
 export interface ProcessingStage {
   label: string
   durationMs: number

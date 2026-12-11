@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { Plus, Clock, AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
+import { Plus, AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
 import { useContentStore } from '@/stores/content-store'
 import { MOCK_CONTENT, retryTranscriptSections } from '@/lib/api'
 import { getSectionResult } from '@/types/content'
@@ -20,7 +20,6 @@ import { TranscriptSection } from '@/components/transcript/transcript-section'
 import { Colophon } from '@/components/results/colophon'
 import { SavePopover } from '@/components/download/save-popover'
 import { Logo } from '@/components/layout/logo'
-import { HistoryDrawer } from '@/components/history/history-drawer'
 import { CommandPalette } from '@/components/shared/command-palette'
 import { staggerContainer, documentCascade } from '@/lib/motion'
 
@@ -34,41 +33,17 @@ export default function AnalysisPage() {
 
   const currentContent = useContentStore((s) => s.currentContent)
   const setCurrentContent = useContentStore((s) => s.setCurrentContent)
-  const history = useContentStore((s) => s.history)
 
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
   const [isRetrying, setIsRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
 
-  // Restore content from history if available, or load demo mode ONLY if explicitly enabled
+  // Load demo mode ONLY if explicitly enabled
   useEffect(() => {
-    if ((!currentContent || currentContent.id !== contentId) && contentId) {
-      const historicalMatch = history.find((item) => item.id === contentId)
-      if (historicalMatch?.fullContent) {
-        setCurrentContent(historicalMatch.fullContent)
-      } else if (historicalMatch) {
-        const unavailable = { status: 'FAILED' as const, reason: 'Only metadata was saved for this older report. Analyze the original recording again to restore its contents.' }
-        setCurrentContent({
-          id: historicalMatch.id,
-          title: historicalMatch.title,
-          sourceType: historicalMatch.sourceType,
-          summary: unavailable,
-          action_items: unavailable,
-          key_decisions: unavailable,
-          questions: unavailable,
-          metadata: {
-            duration_seconds: historicalMatch.duration_seconds,
-            channelName: historicalMatch.channelName,
-            thumbnailUrl: historicalMatch.thumbnailUrl,
-            originalUrl: historicalMatch.originalUrl,
-          },
-        })
-      } else if (IS_DEMO_MODE) {
-        setCurrentContent({ ...MOCK_CONTENT, id: contentId })
-      }
+    if ((!currentContent || currentContent.id !== contentId) && contentId && IS_DEMO_MODE) {
+      setCurrentContent({ ...MOCK_CONTENT, id: contentId })
     }
-  }, [currentContent, contentId, history, setCurrentContent])
+  }, [currentContent, contentId, setCurrentContent])
 
   const content = currentContent
 
@@ -123,9 +98,6 @@ export default function AnalysisPage() {
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
         e.preventDefault()
         handleAnalyzeAnother()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'h') {
-        e.preventDefault()
-        setIsHistoryOpen((prev) => !prev)
       }
     }
 
@@ -170,7 +142,7 @@ export default function AnalysisPage() {
         onAnalyzeAnother={handleAnalyzeAnother}
       />
 
-      {/* Top bar — Logo, Analyze Another, Save, History */}
+      {/* Top bar — Logo, Analyze Another, Save */}
       <header
         className="sticky top-0 z-40 flex items-center justify-between px-6 md:px-10 h-14 transition-colors backdrop-blur-md"
         style={{
@@ -196,17 +168,6 @@ export default function AnalysisPage() {
 
           {/* Save Popover */}
           <SavePopover meeting={content} size="sm" />
-
-          {/* History Drawer Trigger */}
-          <button
-            onClick={() => setIsHistoryOpen(true)}
-            aria-label="Open history workspace"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[var(--color-border)] text-[12px] font-medium transition-all hover:bg-[var(--color-surface-hover)]"
-            style={{ color: 'var(--color-text-primary)' }}
-          >
-            <Clock size={14} className="text-[var(--color-accent)]" />
-            <span className="hidden sm:inline">History</span>
-          </button>
         </div>
       </header>
 
@@ -328,14 +289,10 @@ export default function AnalysisPage() {
         </motion.div>
       </main>
 
-      {/* History Drawer */}
-      <HistoryDrawer isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} />
-
       {/* Command Palette */}
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenAnalyzeAnother={handleAnalyzeAnother}
       />
     </div>

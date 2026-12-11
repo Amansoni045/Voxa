@@ -8,6 +8,11 @@ class Settings:
     LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq").lower()
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
     GEMINI_YOUTUBE_MODEL = os.getenv("GEMINI_YOUTUBE_MODEL", "gemini-3.8-flash")
+    GEMINI_YOUTUBE_FALLBACK_MODELS = [
+        m.strip()
+        for m in os.getenv("GEMINI_YOUTUBE_FALLBACK_MODELS", "gemini-3.6-flash,gemini-3.5-flash-lite").split(",")
+        if m.strip()
+    ]
     GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "6144"))
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b" if LLM_PROVIDER == "groq" else "mistral-small-latest")

@@ -108,5 +108,20 @@ class NativeYouTubeTests(unittest.TestCase):
             self.assertEqual(result['metadata']['detected_language'], 'English')
 
 
+    def test_high_demand_503_falls_back_to_backup_gemini_model_and_reports_overload(self):
+        busy_resp = Mock(status_code=503, ok=False)
+        busy_resp.json.return_value = {'error': {'message': 'This model is currently experiencing high demand.'}}
+        events = []
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_YOUTUBE_MODEL', 'gemini-3.8-flash'), patch.object(Settings, 'GEMINI_YOUTUBE_FALLBACK_MODELS', ['gemini-3.6-flash']), patch('backend.audio.youtube_analysis.time.sleep'), patch('backend.audio.youtube_analysis.requests.post', side_effect=[busy_resp, response()]) as post:
+            result = process_youtube_url('https://youtu.be/1aA1WGON49E', on_progress=lambda stage, *args: events.append(stage))
+            self.assertEqual(post.call_count, 2)
+            self.assertIn('gemini-3.6-flash', post.call_args_list[1].args[0])
+            self.assertEqual(result['metadata']['transcription_engine'], 'Gemini video analysis (gemini-3.6-flash)')
+
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_YOUTUBE_FALLBACK_MODELS', ['gemini-3.6-flash']), patch('backend.audio.youtube_analysis.time.sleep'), patch('backend.audio.youtube_analysis.requests.post', return_value=busy_resp):
+            with self.assertRaisesRegex(MediaDownloadError, 'temporarily overloaded'):
+                process_youtube_url('https://youtu.be/1aA1WGON49E')
+
+
 if __name__ == '__main__':
     unittest.main()

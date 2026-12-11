@@ -1,6 +1,7 @@
 """Analyze public YouTube URLs through Gemini's native video input."""
 import json
 import re
+import time
 from urllib.parse import urlparse, parse_qs
 import requests
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -108,6 +109,34 @@ Use reason='' for successful analysis.
 """
 
 
+def _extract_gemini_error(response) -> str:
+    try:
+        err_body = response.json()
+        if isinstance(err_body, dict):
+            return sanitize_provider_detail((err_body.get("error") or {}).get("message", ""))
+    except Exception:
+        pass
+    return ""
+
+
+def _post_gemini_video_request(model: str, url: str, schema: dict):
+    try:
+        return requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": Settings.GEMINI_API_KEY},
+            json={
+                "contents": [{"role": "user", "parts": [
+                    {"fileData": {"fileUri": url, "mimeType": "video/mp4"}},
+                    {"text": VIDEO_PROMPT},
+                ]}],
+                "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "maxOutputTokens": Settings.GEMINI_MAX_OUTPUT_TOKENS},
+            },
+            timeout=(15, 240),
+        )
+    except requests.RequestException as error:
+        raise MediaDownloadError("The video analysis service could not be reached. Please try this link again shortly.") from error
+
+
 def analyze_with_gemini(url: str, on_progress=None):
     report = on_progress or (lambda *args: None)
     if not Settings.GEMINI_API_KEY:
@@ -125,33 +154,45 @@ def analyze_with_gemini(url: str, on_progress=None):
         "properties": {key: {"type": "BOOLEAN" if key == "accessible" else "STRING"} for key in VideoReport.model_fields},
         "required": list(VideoReport.model_fields),
     }
-    try:
-        response = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{Settings.GEMINI_YOUTUBE_MODEL}:generateContent",
-            headers={"x-goog-api-key": Settings.GEMINI_API_KEY},
-            json={
-                "contents": [{"role": "user", "parts": [
-                    {"fileData": {"fileUri": url, "mimeType": "video/mp4"}},
-                    {"text": VIDEO_PROMPT},
-                ]}],
-                "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "maxOutputTokens": Settings.GEMINI_MAX_OUTPUT_TOKENS},
-            }, timeout=(15, 240),
-        )
-    except requests.RequestException as error:
-        raise MediaDownloadError("The video analysis service could not be reached. Please try this link again shortly.") from error
-    provider_msg = ""
-    if not response.ok:
-        try:
-            err_body = response.json()
-            if isinstance(err_body, dict):
-                provider_msg = sanitize_provider_detail((err_body.get("error") or {}).get("message", ""))
-        except Exception:
-            provider_msg = ""
+
+    models_to_try = [Settings.GEMINI_YOUTUBE_MODEL]
+    for fallback in getattr(Settings, "GEMINI_YOUTUBE_FALLBACK_MODELS", ()):
+        if fallback and fallback not in models_to_try:
+            models_to_try.append(fallback)
+
+    response = None
+    used_model = models_to_try[0]
+    for idx, model in enumerate(models_to_try):
+        used_model = model
+        if idx > 0:
+            emit_progress(
+                on_progress,
+                "understanding",
+                "Switching to backup video model",
+                f"Primary model is experiencing high demand. Retrying with {model}.",
+                public_meta or None,
+            )
+            time.sleep(1.0)
+        response = _post_gemini_video_request(model, url, schema)
+        if response.ok:
+            break
+        provider_msg = _extract_gemini_error(response)
+        if response.status_code in (401, 403):
+            raise MediaDownloadError(f"The video analysis service rejected the API key or access for model ({model}). Check GEMINI_API_KEY and model permissions.")
+        if idx == 0 and is_model_unavailable_error(response.status_code, provider_msg):
+            detail = f": {provider_msg}" if provider_msg else ""
+            raise MediaDownloadError(f"The configured YouTube model ({model}) is outdated, unsupported, or unavailable{detail}. Update GEMINI_YOUTUBE_MODEL in the backend configuration.")
+        is_transient = response.status_code in (500, 502, 503, 504) or "high demand" in provider_msg.lower() or "overloaded" in provider_msg.lower()
+        if not is_transient and idx == 0:
+            break
+
+    provider_msg = "" if response.ok else _extract_gemini_error(response)
     if response.status_code == 429:
         detail = f" ({provider_msg})" if provider_msg else ""
         raise MediaDownloadError(f"The free video analysis limit has been reached{detail}. Please wait and try again later; no upload is needed.")
-    if response.status_code in (401, 403):
-        raise MediaDownloadError(f"The video analysis service rejected the API key or access for model ({Settings.GEMINI_YOUTUBE_MODEL}). Check GEMINI_API_KEY and model permissions.")
+    if response.status_code in (500, 502, 503, 504) or "high demand" in provider_msg.lower() or "overloaded" in provider_msg.lower():
+        detail = f" ({provider_msg})" if provider_msg else ""
+        raise MediaDownloadError(f"The video analysis service is temporarily overloaded{detail}. Please wait a moment and try again.")
     if not response.ok and is_model_unavailable_error(response.status_code, provider_msg):
         detail = f": {provider_msg}" if provider_msg else ""
         raise MediaDownloadError(f"The configured YouTube model ({Settings.GEMINI_YOUTUBE_MODEL}) is outdated, unsupported, or unavailable{detail}. Update GEMINI_YOUTUBE_MODEL in the backend configuration.")
@@ -182,7 +223,7 @@ def analyze_with_gemini(url: str, on_progress=None):
             for key in ("key_decisions", "action_items", "questions")
         },
     )
-    result_meta = {"transcription_engine": f"Gemini video analysis ({Settings.GEMINI_YOUTUBE_MODEL})"}
+    result_meta = {"transcription_engine": f"Gemini video analysis ({used_model})"}
     if public_meta.get("duration_seconds"):
         result_meta["duration_seconds"] = public_meta["duration_seconds"]
     if public_meta.get("channelName"):
