@@ -185,12 +185,23 @@ class BackendTests(unittest.TestCase):
             self.assertIn('old-model', res['data']['summary']['reason'])
             self.assertIn('outdated', res['data']['summary']['reason'])
 
-        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch.object(Settings, 'LLM_MODEL', 'old-model'), patch('backend.llm.client.get_llm_client') as factory, TestClient(app) as client:
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_API_KEY', ''), patch.object(Settings, 'LLM_MODEL', 'old-model'), patch('backend.llm.client.get_llm_client') as factory, TestClient(app) as client:
             factory.return_value.invoke.side_effect = decommissioned
             chat_res = client.post('/chat', json={'question': 'What happened?', 'transcript': 'Hello world.'})
             self.assertEqual(chat_res.status_code, 503)
             self.assertIn('old-model', chat_res.json()['detail'])
             self.assertIn('outdated', chat_res.json()['detail'])
+
+        long_transcript = ('Intro filler text. ' * 600) + 'At minute twenty, Priya confirmed the launch budget is twelve thousand dollars.'
+        quota_err = RuntimeError('Rate limit reached')
+        quota_err.status_code = 429
+        gemini_ok = SimpleNamespace(ok=True, status_code=200, json=lambda: {'candidates': [{'content': {'parts': [{'text': 'The launch budget is $12,000, confirmed by Priya.'}]}}]})
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_API_KEY', 'gem-key'), patch('backend.llm.client.get_llm_client') as factory, patch('requests.post', return_value=gemini_ok) as gem_post, TestClient(app) as client:
+            factory.return_value.invoke.side_effect = quota_err
+            chat_res = client.post('/chat', json={'question': 'What is the launch budget according to Priya?', 'transcript': long_transcript})
+            self.assertEqual(chat_res.status_code, 200)
+            self.assertIn('12,000', chat_res.json()['answer'])
+            self.assertIn('Priya confirmed', gem_post.call_args.kwargs['json']['systemInstruction']['parts'][0]['text'])
 
         with tempfile.TemporaryDirectory() as directory, patch.object(Settings, 'LLM_MODEL', 'old-model'):
             source = os.path.join(directory, 'sample.wav')

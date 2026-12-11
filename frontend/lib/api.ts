@@ -31,6 +31,13 @@ export interface PipelineProgressEvent {
   error?: string
   heartbeat?: boolean
   youtubeProvider?: 'gemini' | 'download'
+  metadata?: {
+    title?: string
+    duration_seconds?: number
+    detected_language?: string
+    channelName?: string
+    thumbnailUrl?: string
+  }
 }
 
 // ─── Default Mock Content (Isolated for Demo Mode ONLY) ───────────
@@ -156,7 +163,12 @@ export async function consumeSseStream(
     const parsed = JSON.parse(dataLines.join('\n'))
     dataLines = []
     if (currentEventName === 'progress') {
-      latest = { stage: parsed.stage, message: parsed.message, detail: parsed.detail }
+      latest = {
+        stage: parsed.stage,
+        message: parsed.message,
+        detail: parsed.detail,
+        ...(parsed.metadata ? { metadata: parsed.metadata } : {}),
+      }
       onProgress(latest)
     } else if (currentEventName === 'result') {
       finalResult = parsed as ContentAnalysis

@@ -1,7 +1,7 @@
 import { cancelProcessingRequest } from '@/lib/processing-request'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getSectionResult, type ContentAnalysis, type HistoryItem, type QAPair, type ContentType, type ProcessingStatus } from '@/types/content'
+import { getSectionResult, type ContentAnalysis, type ContentMetadata, type HistoryItem, type QAPair, type ContentType, type ProcessingStatus } from '@/types/content'
 import { generateId } from '@/lib/utils'
 
 export type RealStage =
@@ -34,6 +34,7 @@ interface ContentStore {
   activeStage: RealStage
   observedStages: RealStage[]
   youtubeProvider: 'gemini' | 'download' | null
+  processingMetadata: (Partial<ContentMetadata> & { title?: string }) | null
   lastBackendResponseAt: number | null
   markBackendResponse: () => void
   stageMessage: string
@@ -44,6 +45,7 @@ interface ContentStore {
   setProcessingFile: (name: string | null, sourceType?: ContentType) => void
   setProcessingUrl: (url: string | null, sourceType?: ContentType) => void
   setYoutubeProvider: (provider: 'gemini' | 'download' | null) => void
+  updateProcessingMetadata: (meta: Partial<ContentMetadata> & { title?: string }) => void
   setProcessingError: (error: string | null, failedStage?: string) => void
   setActiveStage: (stage: RealStage, message: string, detail?: string) => void
   setIsBackgrounded: (isBg: boolean) => void
@@ -114,6 +116,7 @@ export const useContentStore = create<ContentStore>()(
 
       observedStages: [],
       youtubeProvider: null,
+      processingMetadata: null,
       lastBackendResponseAt: null,
       markBackendResponse: () => set({ lastBackendResponseAt: Date.now() }),
       activeStage: 'connecting',
@@ -132,6 +135,7 @@ export const useContentStore = create<ContentStore>()(
           activeStage: 'connecting',
           observedStages: [],
           youtubeProvider: null,
+          processingMetadata: null,
           lastBackendResponseAt: null,
           stageMessage: 'Connecting to the backend',
           stageDetail: 'Analysis has not started.',
@@ -149,6 +153,7 @@ export const useContentStore = create<ContentStore>()(
           activeStage: 'connecting',
           observedStages: [],
           youtubeProvider: null,
+          processingMetadata: null,
           lastBackendResponseAt: null,
           stageMessage: 'Connecting to the backend',
           stageDetail: 'Analysis has not started.',
@@ -157,6 +162,10 @@ export const useContentStore = create<ContentStore>()(
         }),
 
       setYoutubeProvider: (provider) => set({ youtubeProvider: provider }),
+      updateProcessingMetadata: (meta) =>
+        set((state) => ({
+          processingMetadata: { ...(state.processingMetadata ?? {}), ...meta },
+        })),
 
       setProcessingError: (error, failedStage = undefined) =>
         set({
@@ -188,6 +197,7 @@ export const useContentStore = create<ContentStore>()(
           activeStage: 'preparing',
           observedStages: [],
           youtubeProvider: null,
+          processingMetadata: null,
           lastBackendResponseAt: null,
           stageMessage: '',
           stageDetail: null,

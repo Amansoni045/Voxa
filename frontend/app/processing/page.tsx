@@ -24,6 +24,7 @@ export default function ProcessingPage() {
   const stageDetail = useContentStore((s) => s.stageDetail)
   const observedStages = useContentStore((s) => s.observedStages)
   const youtubeProvider = useContentStore((s) => s.youtubeProvider)
+  const processingMetadata = useContentStore((s) => s.processingMetadata)
   const lastBackendResponseAt = useContentStore((s) => s.lastBackendResponseAt)
 
   const resetProcessing = useContentStore((s) => s.resetProcessing)
@@ -48,12 +49,12 @@ export default function ProcessingPage() {
     setStageElapsedSeconds(0)
   }, [activeStage, stageMessage])
 
-  // Navigate to /analysis/[id] when processing is done
+  // Navigate to /analysis/[id] when processing is done (leave time for final step animation)
   useEffect(() => {
     if (currentContent && processingStatus === 'done' && !processingError) {
       const timer = setTimeout(() => {
         router.push(`/analysis/${currentContent.id}`)
-      }, 500)
+      }, 950)
       return () => clearTimeout(timer)
     }
   }, [currentContent, processingStatus, processingError, router])
@@ -65,6 +66,7 @@ export default function ProcessingPage() {
 
   const badge = processingSourceType ? getContentTypeBadge(processingSourceType) : 'Content'
   const sourceName =
+    processingMetadata?.title ??
     processingFile ??
     (processingUrl
       ? `${badge}: ${new URL(processingUrl).hostname}`
@@ -188,8 +190,9 @@ export default function ProcessingPage() {
           lastBackendResponseAt={lastBackendResponseAt}
           sourceName={sourceName}
           sourceType={processingSourceType ?? 'recording'}
-          durationSeconds={currentContent?.metadata?.duration_seconds}
-          detectedLanguage={currentContent?.metadata?.detected_language}
+          channelName={processingMetadata?.channelName ?? currentContent?.metadata?.channelName}
+          durationSeconds={processingMetadata?.duration_seconds ?? currentContent?.metadata?.duration_seconds}
+          detectedLanguage={processingMetadata?.detected_language ?? currentContent?.metadata?.detected_language}
           elapsedSeconds={elapsedSeconds}
           stageElapsedSeconds={stageElapsedSeconds}
         />}

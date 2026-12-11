@@ -96,5 +96,17 @@ class NativeYouTubeTests(unittest.TestCase):
                 process_youtube_url('https://youtu.be/1aA1WGON49E')
 
 
+    def test_public_metadata_duration_and_language_are_emitted_in_progress_and_result(self):
+        events = []
+        report = {**REPORT, 'detected_language': 'English'}
+        meta = {'title': 'Real Video Title', 'duration_seconds': 272, 'channelName': 'Voxa Channel'}
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.fetch_youtube_public_metadata', return_value=meta), patch('backend.audio.youtube_analysis.requests.post', return_value=response(report)):
+            result = process_youtube_url('https://youtu.be/1aA1WGON49E', on_progress=lambda *args: events.append(args))
+            self.assertEqual(events[0][0], 'understanding')
+            self.assertEqual(events[0][3]['duration_seconds'], 272)
+            self.assertEqual(result['metadata']['duration_seconds'], 272)
+            self.assertEqual(result['metadata']['detected_language'], 'English')
+
+
 if __name__ == '__main__':
     unittest.main()

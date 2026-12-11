@@ -8,6 +8,18 @@ from backend.shared.logger import get_logger
 
 logger = get_logger("voxa.app")
 
+def emit_progress(on_progress, stage: str, message: str, detail: str = "", metadata=None):
+    if not on_progress:
+        return
+    if metadata:
+        try:
+            on_progress(stage, message, detail, metadata)
+            return
+        except TypeError:
+            pass
+    on_progress(stage, message, detail)
+
+
 def process_meeting(source: str, language: str = "auto", on_progress=None):
     """
     Process meeting audio file or URL end-to-end.
@@ -24,7 +36,7 @@ def process_meeting(source: str, language: str = "auto", on_progress=None):
         for chunk in chunks:
             with wave.open(chunk, "rb") as audio:
                 duration += audio.getnframes() / audio.getframerate()
-        report("transcribing", "Transcribing speech", f"Audio prepared: {duration:.0f} seconds in {len(chunks)} chunk(s). Sending audio to the transcription service.")
+        emit_progress(on_progress, "transcribing", "Transcribing speech", f"Audio prepared: {duration:.0f} seconds in {len(chunks)} chunk(s). Sending audio to the transcription service.", {"duration_seconds": round(duration)})
         transcript = transcribe_all(chunks, language=language)
         if not transcript.strip():
             raise RuntimeError("No speech could be transcribed from this recording.")

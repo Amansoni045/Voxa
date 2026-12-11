@@ -117,6 +117,8 @@ test('readiness forwards youtubeProvider and live session steps match active pip
   const cardCtx = {
     exports: {},
     require: (id) => {
+      if (id === 'react') return { useEffect: () => {}, useState: (v) => [v, () => {}] }
+      if (id === 'framer-motion') return { motion: { div: 'div', span: 'span' } }
       if (id === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
       if (id === 'lucide-react') return { Check: () => null, Clock: () => null }
       if (id === '@/lib/content-helpers') return { getContentTypeBadge: (t) => t }
@@ -125,6 +127,16 @@ test('readiness forwards youtubeProvider and live session steps match active pip
   }
   vm.runInNewContext(cardCode, cardCtx)
   const getSteps = cardCtx.exports.getProcessingSteps
+  const formatDurationLabel = cardCtx.exports.formatDurationLabel
+
+  assert.equal(formatDurationLabel(272), '4m 32s')
+  assert.equal(formatDurationLabel(45), '45s')
+  assert.equal(formatDurationLabel(undefined), 'Not reported')
+
+  const sseEvents = []
+  await consume(response('event: progress\ndata: {"stage":"understanding","message":"Analyzing","metadata":{"duration_seconds":272,"title":"Demo"}}\n\nevent: result\ndata: {"id":"ok"}\n\n'), e => sseEvents.push(e))
+  assert.equal(sseEvents[0].metadata.duration_seconds, 272)
+  assert.equal(sseEvents[0].metadata.title, 'Demo')
 
   const geminiSteps = getSteps('youtube', 'gemini', 'understanding', ['connecting', 'uploading', 'understanding'])
   assert.deepEqual(Array.from(geminiSteps, s => s.id), ['connecting', 'uploading', 'understanding', 'generating_report'])
