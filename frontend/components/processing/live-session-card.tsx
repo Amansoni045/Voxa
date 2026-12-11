@@ -5,7 +5,7 @@ import type { RealStage } from '@/stores/content-store'
 import { getContentTypeBadge } from '@/lib/content-helpers'
 import type { ContentType } from '@/types/content'
 
-const ACTIVITY: { id: RealStage; label: string }[] = [
+const STANDARD_ACTIVITY: { id: RealStage; label: string }[] = [
   { id: 'connecting', label: 'Check backend connection' },
   { id: 'uploading', label: 'Send recording or media link' },
   { id: 'preparing', label: 'Prepare audio on the server' },
@@ -14,9 +14,34 @@ const ACTIVITY: { id: RealStage; label: string }[] = [
   { id: 'generating_report', label: 'Assemble report' },
 ]
 
+const DIRECT_YOUTUBE_ACTIVITY: { id: RealStage; label: string }[] = [
+  { id: 'connecting', label: 'Check backend connection' },
+  { id: 'uploading', label: 'Send YouTube link' },
+  { id: 'understanding', label: 'Analyze YouTube video' },
+  { id: 'generating_report', label: 'Assemble report' },
+]
+
+export function getProcessingSteps(
+  sourceType: ContentType,
+  youtubeProvider: 'gemini' | 'download' | null | undefined,
+  activeStage: RealStage,
+  observedStages: RealStage[]
+): { id: RealStage; label: string }[] {
+  const skippedAudioStages =
+    !observedStages.includes('preparing') &&
+    !observedStages.includes('transcribing') &&
+    (activeStage === 'understanding' || activeStage === 'generating_report' || activeStage === 'done')
+
+  if (sourceType === 'youtube' && (youtubeProvider === 'gemini' || skippedAudioStages)) {
+    return DIRECT_YOUTUBE_ACTIVITY
+  }
+  return STANDARD_ACTIVITY
+}
+
 interface Props {
   activeStage: RealStage
   observedStages: RealStage[]
+  youtubeProvider?: 'gemini' | 'download' | null
   sourceName: string
   sourceType?: ContentType
   durationSeconds?: number
@@ -26,8 +51,9 @@ interface Props {
   lastBackendResponseAt: number | null
 }
 
-export function LiveSessionCard({ activeStage, observedStages, sourceName, sourceType = 'recording', durationSeconds,
+export function LiveSessionCard({ activeStage, observedStages, youtubeProvider, sourceName, sourceType = 'recording', durationSeconds,
   detectedLanguage, elapsedSeconds, stageElapsedSeconds, lastBackendResponseAt }: Props) {
+  const steps = getProcessingSteps(sourceType, youtubeProvider, activeStage, observedStages)
   return (
     <div className="w-full max-w-[520px] flex flex-col gap-5 mt-8 mx-auto text-[13px]">
       <div role="status" className="p-4 rounded-[16px] border border-[var(--color-border)] leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
@@ -48,7 +74,7 @@ export function LiveSessionCard({ activeStage, observedStages, sourceName, sourc
       </div>
       <div className="p-5 rounded-[20px] border border-[var(--color-border)] flex flex-col gap-3" style={{ backgroundColor: 'var(--color-surface)' }}>
         <h2 className="uppercase tracking-wider text-[12px]">Processing steps</h2>
-        {ACTIVITY.map(({ id, label }) => {
+        {steps.map(({ id, label }) => {
           const active = id === activeStage
           const completed = !active && observedStages.includes(id)
           return <div key={id} className={`flex items-center gap-3 ${active ? '' : completed ? 'opacity-75' : 'opacity-40'}`}>

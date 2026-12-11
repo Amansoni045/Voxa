@@ -1,4 +1,5 @@
 import wave
+from backend.config.settings import Settings
 from backend.audio.chunking import process_audio_input
 from backend.audio.transcription import transcribe_all
 from backend.llm.analysis import process_transcript_api
@@ -34,10 +35,13 @@ def process_meeting(source: str, language: str = "auto", on_progress=None):
         sections = [analysis_result.get("data", {}).get(key, {}) for key in ("summary", "key_decisions", "action_items", "questions")]
         if all(section.get("status") == "FAILED" for section in sections):
             codes = {(section.get("developer_details") or {}).get("code") for section in sections}
+            reasons = [section.get("reason") or "" for section in sections]
             if 429 in codes:
                 raise RuntimeError("The model provider's rate limit or free quota was reached. Please wait before retrying.")
             if codes.intersection({401, 403}):
                 raise RuntimeError("The model provider rejected the backend API key or model permissions. The site owner needs to update the backend configuration.")
+            if 404 in codes or any("outdated" in r.lower() or "unavailable" in r.lower() for r in reasons):
+                raise RuntimeError(f"The configured {Settings.LLM_PROVIDER} model ({Settings.LLM_MODEL}) is outdated, unsupported, or unavailable. Update LLM_MODEL in the backend configuration.")
             raise RuntimeError("Transcription finished, but the model provider could not generate any report sections. Please try again shortly.")
         report("generating_report", "Assembling the report", "Analysis calls have finished. Preparing results, including any section errors.")
         return {

@@ -15,7 +15,6 @@ export function parseActionItems(text: string): ActionItem[] {
   if (!text?.trim()) return []
 
   const items: ActionItem[] = []
-  // Split by double newline or numbered list or bullet
   const blocks = text.split(/\n\s*\n/).filter(Boolean)
 
   for (const block of blocks) {
@@ -26,34 +25,41 @@ export function parseActionItems(text: string): ActionItem[] {
     let owner: string | undefined
     let deadline: string | undefined
 
-    for (const line of lines) {
-      const lower = line.toLowerCase()
-      if (lower.startsWith('task:') || lower.startsWith('- ') || /^\d+\./.test(line)) {
-        task = line.replace(/^(task:|\d+\.|-)/i, '').trim()
-      } else if (lower.startsWith('owner:') || lower.startsWith('assigned to:') || lower.startsWith('responsible:')) {
-        owner = line.split(':').slice(1).join(':').trim()
-      } else if (lower.startsWith('deadline:') || lower.startsWith('due:') || lower.startsWith('due date:')) {
-        deadline = line.split(':').slice(1).join(':').trim()
-      } else if (!task) {
-        // Treat any line as the task if no prefix found
-        task = line.replace(/^[-*•·]\s*/, '').trim()
-      }
-    }
-
-    if (task) {
-      items.push({ id: generateId(), task, owner, deadline, completed: false })
-    }
-  }
-
-  // Fallback: line-by-line for simple bullet lists
-  if (!items.length) {
-    const lines = text.split('\n').filter(l => l.trim())
-    for (const line of lines) {
-      const task = line.replace(/^[-*•·\d\.]+\s*/, '').trim()
+    const flushCurrent = () => {
       if (task) {
-        items.push({ id: generateId(), task, completed: false })
+        items.push({ id: generateId(), task, owner, deadline, completed: false })
+        task = ''
+        owner = undefined
+        deadline = undefined
       }
     }
+
+    for (const rawLine of lines) {
+      const strippedBullet = rawLine.replace(/^[-*•·]\s*/, '').trim()
+      const lower = strippedBullet.toLowerCase()
+
+      if (lower.startsWith('owner:') || lower.startsWith('assigned to:') || lower.startsWith('responsible:')) {
+        const value = strippedBullet.split(':').slice(1).join(':').trim()
+        if (value && value.toLowerCase() !== 'not specified' && value.toLowerCase() !== 'none') {
+          owner = value
+        }
+      } else if (lower.startsWith('deadline:') || lower.startsWith('due:') || lower.startsWith('due date:')) {
+        const value = strippedBullet.split(':').slice(1).join(':').trim()
+        if (value && value.toLowerCase() !== 'not specified' && value.toLowerCase() !== 'none') {
+          deadline = value
+        }
+      } else if (lower.startsWith('task:') || /^\d+[.):\-]\s*/.test(rawLine) || /^[-*•·]\s+/.test(rawLine)) {
+        flushCurrent()
+        task = strippedBullet.replace(/^(task:|\d+[.):\-])\s*/i, '').trim()
+      } else if (!task) {
+        task = strippedBullet
+      } else {
+        flushCurrent()
+        task = strippedBullet
+      }
+    }
+
+    flushCurrent()
   }
 
   return items

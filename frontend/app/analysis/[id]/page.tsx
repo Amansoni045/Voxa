@@ -39,6 +39,7 @@ export default function AnalysisPage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
   const [isRetrying, setIsRetrying] = useState(false)
+  const [retryError, setRetryError] = useState<string | null>(null)
 
   // Restore content from history if available, or load demo mode ONLY if explicitly enabled
   useEffect(() => {
@@ -96,6 +97,7 @@ export default function AnalysisPage() {
   const handleRetryAllFailedSections = async () => {
     if (!content?.transcript) return
     setIsRetrying(true)
+    setRetryError(null)
     try {
       const updated = await retryTranscriptSections(content.transcript)
       setCurrentContent({
@@ -106,7 +108,7 @@ export default function AnalysisPage() {
         questions: updated.questions,
       })
     } catch (err) {
-      console.error('Failed to retry sections:', err)
+      setRetryError(err instanceof Error ? err.message : 'Failed to retry failed sections.')
     } finally {
       setIsRetrying(false)
     }
@@ -246,6 +248,11 @@ export default function AnalysisPage() {
                   <p className="text-[13px] text-[var(--color-text-secondary)]">
                     We saved your transcript. You can retry the missing sections without re-transcribing audio.
                   </p>
+                  {retryError && (
+                    <p className="text-[13px] text-red-500 mt-1" role="alert">
+                      {retryError}
+                    </p>
+                  )}
                 </div>
               </div>
 

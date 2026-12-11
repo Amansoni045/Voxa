@@ -39,8 +39,26 @@ class NativeYouTubeTests(unittest.TestCase):
             self.assertEqual(events, ['understanding', 'generating_report'])
             args = post.call_args.kwargs
             self.assertEqual(args['json']['contents'][0]['parts'][0]['fileData']['fileUri'], 'https://www.youtube.com/watch?v=1aA1WGON49E')
+            self.assertLessEqual(args['json']['generationConfig']['maxOutputTokens'], 6144)
+            fields = list(args['json']['generationConfig']['responseSchema']['properties'])
+            self.assertLess(fields.index('transcript'), fields.index('summary'))
+            self.assertLess(fields.index('transcript'), fields.index('questions'))
             self.assertNotIn('test-key', post.call_args.args[0])
             self.assertNotIn('duration_seconds', result['metadata'])
+
+    def test_negative_placeholders_normalize_to_empty_while_real_sections_stay(self):
+        report = {
+            **REPORT,
+            'action_items': 'Task: Try the example project\nOwner: Not specified',
+            'questions': 'No open questions found.',
+            'key_decisions': 'None.',
+        }
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.requests.post', return_value=response(report)):
+            result = process_youtube_url('https://youtu.be/1aA1WGON49E')
+            data = result['analysis']['data']
+            self.assertEqual(data['action_items']['status'], 'SUCCESS')
+            self.assertEqual(data['questions']['status'], 'EMPTY')
+            self.assertEqual(data['key_decisions']['status'], 'EMPTY')
 
     def test_free_quota_error_does_not_retry_through_downloader(self):
         with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.requests.post', return_value=response(status=429)), patch('backend.audio.youtube_analysis.download_youtube_audio') as download:
@@ -62,6 +80,20 @@ class NativeYouTubeTests(unittest.TestCase):
             self.assertNotIn('Downloading media content', result.text)
             self.assertIn('Launch review', result.text)
             download.assert_not_called()
+
+
+    def test_outdated_or_unavailable_gemini_model_is_shown_clearly(self):
+        err_resp = Mock(status_code=404, ok=False)
+        err_resp.json.return_value = {'error': {'message': 'models/gemini-old is not found for API version v1beta'}}
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_YOUTUBE_MODEL', 'gemini-old'), patch('backend.audio.youtube_analysis.requests.post', return_value=err_resp):
+            with self.assertRaisesRegex(MediaDownloadError, 'gemini-old.*outdated'):
+                process_youtube_url('https://youtu.be/1aA1WGON49E')
+
+        bad_model_resp = Mock(status_code=400, ok=False)
+        bad_model_resp.json.return_value = {'error': {'message': 'This model is deprecated and no longer supported.'}}
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch.object(Settings, 'GEMINI_YOUTUBE_MODEL', 'gemini-legacy'), patch('backend.audio.youtube_analysis.requests.post', return_value=bad_model_resp):
+            with self.assertRaisesRegex(MediaDownloadError, 'gemini-legacy.*outdated'):
+                process_youtube_url('https://youtu.be/1aA1WGON49E')
 
 
 if __name__ == '__main__':

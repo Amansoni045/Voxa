@@ -30,6 +30,7 @@ export interface PipelineProgressEvent {
   result?: ContentAnalysis
   error?: string
   heartbeat?: boolean
+  youtubeProvider?: 'gemini' | 'download'
 }
 
 // ─── Default Mock Content (Isolated for Demo Mode ONLY) ───────────
@@ -232,7 +233,20 @@ export async function waitForBackend(onProgress: (event: PipelineProgressEvent) 
       continue
     }
     const data = await response.json().catch(() => null)
-    if (response.ok && data?.status === 'ready') return
+    if (response.ok && data?.status === 'ready') {
+      const youtubeProvider = data.youtube_provider === 'gemini' || data.youtube_provider === 'download'
+        ? data.youtube_provider
+        : undefined
+      if (youtubeProvider) {
+        onProgress({
+          stage: 'connecting',
+          message: 'Backend is ready',
+          detail: 'Connection confirmed.',
+          youtubeProvider,
+        })
+      }
+      return
+    }
     if (data?.status === 'not_ready') {
       throw new Error(`The backend is running but is not ready: ${(data.errors ?? []).join('; ')}. The site owner needs to fix the backend configuration.`)
     }
@@ -365,7 +379,8 @@ export async function retryTranscriptSections(transcript: string): Promise<{
   })
 
   if (!response.ok) {
-    throw new Error('Failed to retry transcript sections.')
+    const data = await response.json().catch(() => null)
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Failed to retry transcript sections (HTTP ${response.status}).`)
   }
 
   return response.json()
@@ -399,7 +414,8 @@ export async function chatWithMeeting(
   })
 
   if (!response.ok) {
-    throw new Error('Backend failed to process Q&A query')
+    const data = await response.json().catch(() => null)
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `The answer service returned HTTP ${response.status}. Please retry shortly.`)
   }
 
   const data = await response.json()

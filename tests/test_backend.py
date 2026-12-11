@@ -164,6 +164,46 @@ class BackendTests(unittest.TestCase):
             self.assertEqual([value async for value in with_heartbeats(events())], ['event: result\ndata: {}\n\n'])
         asyncio.run(run())
 
+    def test_single_call_analysis_and_outdated_model_error_reporting(self):
+        from backend.llm.analysis import process_transcript_api
+        from backend.app import process_meeting
+
+        sample_json = '{"title":"Launch sync","summary":"- Reviewed rollout","key_decisions":"1. Ship Friday","action_items":"Task: Tag release\\nOwner: Maya","questions":"1. Are docs ready?"}'
+        with patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
+            chain_factory.return_value.invoke.return_value = sample_json
+            res = process_transcript_api('Short transcript under chunk limit.')
+            self.assertEqual(chain_factory.call_count, 1)
+            self.assertEqual(res['data']['title'], 'Launch sync')
+            self.assertEqual(res['data']['questions']['status'], 'SUCCESS')
+
+        decommissioned = RuntimeError('The model `old-model` has been decommissioned and is no longer supported.')
+        decommissioned.status_code = 400
+        with patch.object(Settings, 'LLM_MODEL', 'old-model'), patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
+            chain_factory.return_value.invoke.side_effect = decommissioned
+            res = process_transcript_api('Short transcript.')
+            self.assertEqual(res['data']['summary']['status'], 'FAILED')
+            self.assertIn('old-model', res['data']['summary']['reason'])
+            self.assertIn('outdated', res['data']['summary']['reason'])
+
+        with patch.object(Settings, 'GROQ_API_KEY', 'test-key'), patch.object(Settings, 'LLM_MODEL', 'old-model'), patch('backend.llm.client.get_llm_client') as factory, TestClient(app) as client:
+            factory.return_value.invoke.side_effect = decommissioned
+            chat_res = client.post('/chat', json={'question': 'What happened?', 'transcript': 'Hello world.'})
+            self.assertEqual(chat_res.status_code, 503)
+            self.assertIn('old-model', chat_res.json()['detail'])
+            self.assertIn('outdated', chat_res.json()['detail'])
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(Settings, 'LLM_MODEL', 'old-model'):
+            source = os.path.join(directory, 'sample.wav')
+            with wave.open(source, 'wb') as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                audio.writeframes(b'\0\0' * 16000)
+            with patch('backend.app.transcribe_all', return_value='hello'), patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
+                chain_factory.return_value.invoke.side_effect = decommissioned
+                with self.assertRaisesRegex(RuntimeError, 'old-model.*outdated'):
+                    process_meeting(source)
+
 
 if __name__ == '__main__':
     unittest.main()

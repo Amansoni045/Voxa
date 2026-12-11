@@ -30,18 +30,21 @@ class SectionResult(BaseModel):
         return cls(status=SectionStatus.EMPTY, content=None)
 
     @classmethod
-    def fail(cls, exception: Exception, provider: str = "Mistral AI") -> "SectionResult":
+    def fail(cls, exception: Exception, provider: str = "Mistral AI", model_name: str = "") -> "SectionResult":
+        from backend.shared.errors import classify_provider_error
+
         code = getattr(exception, "status_code", None) or getattr(exception, "code", None)
-        if not code and "429" in str(exception):
+        msg = str(exception)
+        if not code and "429" in msg:
             code = 429
 
         exc_type = type(exception).__name__
-        msg = str(exception)
+        reason = classify_provider_error(exception, model_name=model_name, provider=provider) or "Analysis service temporarily unavailable."
 
         return cls(
             status=SectionStatus.FAILED,
             content=None,
-            reason="Analysis service temporarily unavailable.",
+            reason=reason,
             developer_details=DeveloperDetails(
                 provider=provider,
                 exception=exc_type,

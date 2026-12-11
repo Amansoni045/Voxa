@@ -37,5 +37,12 @@ def generate_summary(transcript: str) -> str:
     return current_summaries[0]
 
 def generate_title(transcript: str) -> str:
-    title_chain = build_extraction_chain(TITLE_PROMPT, temperature=0.3)
-    return title_chain.invoke(transcript[:2000])
+    llm = get_llm_client(temperature=0.3, max_tokens=64)
+    from langchain_core.prompts import ChatPromptTemplate
+    from langchain_core.output_parsers import StrOutputParser
+    chain = (
+        ChatPromptTemplate.from_messages([("system", TITLE_PROMPT), ("human", "{text}")])
+        | llm
+        | StrOutputParser()
+    )
+    return chain.invoke({"text": transcript[:2000]})

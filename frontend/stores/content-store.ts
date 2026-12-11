@@ -33,6 +33,7 @@ interface ContentStore {
 
   activeStage: RealStage
   observedStages: RealStage[]
+  youtubeProvider: 'gemini' | 'download' | null
   lastBackendResponseAt: number | null
   markBackendResponse: () => void
   stageMessage: string
@@ -42,6 +43,7 @@ interface ContentStore {
 
   setProcessingFile: (name: string | null, sourceType?: ContentType) => void
   setProcessingUrl: (url: string | null, sourceType?: ContentType) => void
+  setYoutubeProvider: (provider: 'gemini' | 'download' | null) => void
   setProcessingError: (error: string | null, failedStage?: string) => void
   setActiveStage: (stage: RealStage, message: string, detail?: string) => void
   setIsBackgrounded: (isBg: boolean) => void
@@ -111,6 +113,7 @@ export const useContentStore = create<ContentStore>()(
       processingError: null,
 
       observedStages: [],
+      youtubeProvider: null,
       lastBackendResponseAt: null,
       markBackendResponse: () => set({ lastBackendResponseAt: Date.now() }),
       activeStage: 'connecting',
@@ -128,6 +131,7 @@ export const useContentStore = create<ContentStore>()(
           processingError: null,
           activeStage: 'connecting',
           observedStages: [],
+          youtubeProvider: null,
           lastBackendResponseAt: null,
           stageMessage: 'Connecting to the backend',
           stageDetail: 'Analysis has not started.',
@@ -144,12 +148,15 @@ export const useContentStore = create<ContentStore>()(
           processingError: null,
           activeStage: 'connecting',
           observedStages: [],
+          youtubeProvider: null,
           lastBackendResponseAt: null,
           stageMessage: 'Connecting to the backend',
           stageDetail: 'Analysis has not started.',
           failedStage: null,
           isBackgrounded: false,
         }),
+
+      setYoutubeProvider: (provider) => set({ youtubeProvider: provider }),
 
       setProcessingError: (error, failedStage = undefined) =>
         set({
@@ -180,6 +187,7 @@ export const useContentStore = create<ContentStore>()(
           processingError: null,
           activeStage: 'preparing',
           observedStages: [],
+          youtubeProvider: null,
           lastBackendResponseAt: null,
           stageMessage: '',
           stageDetail: null,

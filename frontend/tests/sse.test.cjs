@@ -104,3 +104,67 @@ test('wake-up waits through a hosting startup HTML page before readiness', async
     assert.equal(attempts, 2)
   } finally { context.setTimeout = originalTimer }
 })
+
+test('readiness forwards youtubeProvider and live session steps match active pipeline', async () => {
+  const events = []
+  context.fetch = async () => new Response(JSON.stringify({ status: 'ready', youtube_provider: 'gemini' }), { status: 200 })
+  await context.exports.waitForBackend(event => events.push(event))
+  assert.equal(events.at(-1).youtubeProvider, 'gemini')
+
+  const cardCode = ts.transpileModule(fs.readFileSync('components/processing/live-session-card.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+  }).outputText
+  const cardCtx = {
+    exports: {},
+    require: (id) => {
+      if (id === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
+      if (id === 'lucide-react') return { Check: () => null, Clock: () => null }
+      if (id === '@/lib/content-helpers') return { getContentTypeBadge: (t) => t }
+      return {}
+    },
+  }
+  vm.runInNewContext(cardCode, cardCtx)
+  const getSteps = cardCtx.exports.getProcessingSteps
+
+  const geminiSteps = getSteps('youtube', 'gemini', 'understanding', ['connecting', 'uploading', 'understanding'])
+  assert.deepEqual(Array.from(geminiSteps, s => s.id), ['connecting', 'uploading', 'understanding', 'generating_report'])
+
+  const fallbackSteps = getSteps('youtube', null, 'understanding', ['connecting', 'uploading', 'understanding'])
+  assert.deepEqual(Array.from(fallbackSteps, s => s.id), ['connecting', 'uploading', 'understanding', 'generating_report'])
+
+  const downloadSteps = getSteps('youtube', 'download', 'preparing', ['connecting', 'uploading', 'preparing'])
+  assert.deepEqual(Array.from(downloadSteps, s => s.id), ['connecting', 'uploading', 'preparing', 'transcribing', 'understanding', 'generating_report'])
+})
+
+test('parseActionItems handles single-newline lists and bulleted Task/Owner/Deadline fields', () => {
+  const parserCode = ts.transpileModule(fs.readFileSync('lib/parsers.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  let seq = 0
+  const parserCtx = {
+    exports: {},
+    require: (id) => (id === '@/lib/utils' ? { generateId: () => `id-${++seq}` } : {}),
+  }
+  vm.runInNewContext(parserCode, parserCtx)
+  const parseActionItems = parserCtx.exports.parseActionItems
+
+  const bulleted = parseActionItems('- Task: Publish notes\n- Owner: Maya\n- Deadline: Friday\n- Task: Share demo\n- Owner: Not specified')
+  assert.equal(bulleted.length, 2)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(Array.from(bulleted, ({ task, owner, deadline }) => ({ task, owner: owner ?? null, deadline: deadline ?? null })))),
+    [
+      { task: 'Publish notes', owner: 'Maya', deadline: 'Friday' },
+      { task: 'Share demo', owner: null, deadline: null },
+    ]
+  )
+
+  const numbered = parseActionItems('1. Install dependencies\n2. Run the verification suite')
+  assert.equal(numbered.length, 2)
+  assert.deepEqual(Array.from(numbered, i => i.task), ['Install dependencies', 'Run the verification suite'])
+})
+
+test('chat and section retry surface backend error details on screen', async () => {
+  context.fetch = async () => new Response(JSON.stringify({ detail: 'The configured Groq model (old-model) is outdated, unsupported, or unavailable.' }), { status: 503 })
+  await assert.rejects(context.exports.chatWithMeeting('id-1', 'Why?', 'transcript'), /old-model.*outdated/)
+  await assert.rejects(context.exports.retryTranscriptSections('transcript'), /old-model.*outdated/)
+})

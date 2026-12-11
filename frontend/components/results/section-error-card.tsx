@@ -35,7 +35,7 @@ export function SectionErrorCard({
             We couldn't finish the {sectionTitle.toLowerCase()} section
           </h4>
           <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
-            We analyzed your recording successfully, but one of our analysis services was temporarily unavailable during this section.
+            {sectionResult.reason || 'We analyzed your recording, but one of our analysis services was temporarily unavailable during this section.'}
           </p>
         </div>
       </div>

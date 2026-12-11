@@ -23,6 +23,7 @@ export default function ProcessingPage() {
   const stageMessage = useContentStore((s) => s.stageMessage)
   const stageDetail = useContentStore((s) => s.stageDetail)
   const observedStages = useContentStore((s) => s.observedStages)
+  const youtubeProvider = useContentStore((s) => s.youtubeProvider)
   const lastBackendResponseAt = useContentStore((s) => s.lastBackendResponseAt)
 
   const resetProcessing = useContentStore((s) => s.resetProcessing)
@@ -89,7 +90,13 @@ export default function ProcessingPage() {
 
           <div className="flex flex-col gap-2">
             <h2 className="text-[22px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--color-text-primary)' }}>
-              {processingError.toLowerCase().includes('youtube') ? 'YouTube download unavailable' : 'We couldn’t complete your request'}
+              {processingError.toLowerCase().includes('model')
+                ? 'Model configuration error'
+                : processingError.toLowerCase().includes('youtube') && processingError.toLowerCase().includes('download')
+                ? 'YouTube download unavailable'
+                : processingError.toLowerCase().includes('youtube')
+                ? 'YouTube analysis unavailable'
+                : 'We couldn’t complete your request'}
             </h2>
             <p className="text-[15px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
               {processingError}
@@ -177,6 +184,7 @@ export default function ProcessingPage() {
         {processingStatus !== 'idle' && <LiveSessionCard
           activeStage={activeStage}
           observedStages={observedStages}
+          youtubeProvider={youtubeProvider}
           lastBackendResponseAt={lastBackendResponseAt}
           sourceName={sourceName}
           sourceType={processingSourceType ?? 'recording'}

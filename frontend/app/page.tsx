@@ -22,6 +22,7 @@ export default function HomePage() {
   const setProcessingFile = useContentStore((s) => s.setProcessingFile)
   const setProcessingUrl = useContentStore((s) => s.setProcessingUrl)
   const setActiveStage = useContentStore((s) => s.setActiveStage)
+  const setYoutubeProvider = useContentStore((s) => s.setYoutubeProvider)
   const setProcessingError = useContentStore((s) => s.setProcessingError)
   const addHistoryItem = useContentStore((s) => s.addHistoryItem)
   const history = useContentStore((s) => s.history)
@@ -40,6 +41,7 @@ export default function HomePage() {
       try {
         const result = await analyzeContentStream(file, (progress) => {
           if (request.signal.aborted) return
+          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
           if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
           if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
@@ -59,7 +61,7 @@ export default function HomePage() {
         )
       }
     },
-    [router, setCurrentContent, setProcessingFile, setActiveStage, setProcessingError, addHistoryItem]
+    [router, setCurrentContent, setProcessingFile, setActiveStage, setYoutubeProvider, setProcessingError, addHistoryItem]
   )
 
   const handleUrl = useCallback(
@@ -73,6 +75,7 @@ export default function HomePage() {
       try {
         const result = await analyzeContentUrlStream(url, (progress) => {
           if (request.signal.aborted) return
+          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
           if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
           if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
@@ -92,7 +95,7 @@ export default function HomePage() {
         )
       }
     },
-    [router, setCurrentContent, setProcessingUrl, setActiveStage, setProcessingError, addHistoryItem]
+    [router, setCurrentContent, setProcessingUrl, setActiveStage, setYoutubeProvider, setProcessingError, addHistoryItem]
   )
 
   // Global Keyboard Shortcuts
