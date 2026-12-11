@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
-import { Plus } from 'lucide-react'
+import { Home, Plus } from 'lucide-react'
 import { Logo } from '@/components/layout/logo'
 import { SavePopover } from '@/components/download/save-popover'
 import { stickyHeaderVariants } from '@/lib/motion'
@@ -52,9 +52,14 @@ export function StickyHeader({ content, titleRevealComplete, onAnalyzeAnother }:
           }}
           role="banner"
         >
-          <div className="cursor-pointer" onClick={handleLogoClick}>
+          <button
+            type="button"
+            onClick={onAnalyzeAnother ?? handleLogoClick}
+            aria-label="Go to home page"
+            className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[6px]"
+          >
             <Logo size="sm" />
-          </div>
+          </button>
 
           <p
             className="absolute left-1/2 -translate-x-1/2 text-[14px] font-medium tracking-[-0.01em] max-w-[320px] truncate text-center hidden md:block"
@@ -64,6 +69,16 @@ export function StickyHeader({ content, titleRevealComplete, onAnalyzeAnother }:
           </p>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onAnalyzeAnother ?? handleLogoClick}
+              aria-label="Back to home"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--color-border)] text-[12px] font-medium transition-colors hover:bg-[var(--color-surface-hover)]"
+              style={{ color: 'var(--color-text-secondary)' }}
+            >
+              <Home size={12} />
+              <span className="hidden sm:inline">Home</span>
+            </button>
             {onAnalyzeAnother && (
               <button
                 onClick={onAnalyzeAnother}

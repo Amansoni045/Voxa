@@ -202,10 +202,14 @@ export async function consumeSseStream(
       for (const rawLine of lines) {
         const line = rawLine.replace(/\r$/, '')
         if (line.startsWith(':')) onProgress({ ...latest, heartbeat: true })
-        else if (!line) dispatch()
+        else if (!line) {
+          dispatch()
+          if (finalResult) break
+        }
         else if (line.startsWith('event:')) currentEventName = line.slice(6).trim()
         else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
       }
+      if (finalResult) break
       if (done) {
         if (buffer.startsWith('data:')) dataLines.push(buffer.slice(5).trimStart())
         dispatch()

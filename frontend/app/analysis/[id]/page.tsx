@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { Plus, AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
+import { Plus, Home, AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
 import { useContentStore } from '@/stores/content-store'
 import { MOCK_CONTENT, retryTranscriptSections } from '@/lib/api'
 import { getSectionResult } from '@/types/content'
@@ -150,8 +150,26 @@ export default function AnalysisPage() {
           borderBottom: '1px solid var(--color-separator)',
         }}
       >
-        <div className="cursor-pointer flex items-center gap-2" onClick={() => router.push('/')}>
-          <Logo size="sm" />
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            aria-label="Go to home page"
+            className="cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[6px]"
+          >
+            <Logo size="sm" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAnalyzeAnother}
+            aria-label="Back to home"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-[var(--color-border)] text-[12px] font-medium transition-colors hover:bg-[var(--color-surface-hover)]"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            <Home size={13} />
+            <span>Home</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-3">

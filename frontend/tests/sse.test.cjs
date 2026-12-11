@@ -180,3 +180,18 @@ test('chat and section retry surface backend error details on screen', async () 
   await assert.rejects(context.exports.chatWithMeeting('id-1', 'Why?', 'transcript'), /old-model.*outdated/)
   await assert.rejects(context.exports.retryTranscriptSections('transcript'), /old-model.*outdated/)
 })
+
+test('SSE resolves immediately after receiving result even if stream stays open', async () => {
+  let cancelled = false
+  const openAfterResult = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('event: result\ndata: {"id":"done-1"}\n\n'))
+    },
+    cancel() {
+      cancelled = true
+    },
+  }))
+  const res = await consume(openAfterResult, () => {}, { idleTimeoutMs: 50, totalTimeoutMs: 100 })
+  assert.equal(res.id, 'done-1')
+  assert.equal(cancelled, true)
+})

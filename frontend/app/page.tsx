@@ -44,6 +44,9 @@ export default function HomePage() {
           if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
             setProcessingError(progress.message, progress.stage)
+          } else if (progress.stage === 'done' && progress.result) {
+            router.prefetch(`/analysis/${progress.result.id}`)
+            setCurrentContent(progress.result)
           } else {
             setActiveStage(progress.stage, progress.message, progress.detail)
           }
@@ -78,6 +81,9 @@ export default function HomePage() {
           if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
           if (progress.stage === 'error') {
             setProcessingError(progress.message, progress.stage)
+          } else if (progress.stage === 'done' && progress.result) {
+            router.prefetch(`/analysis/${progress.result.id}`)
+            setCurrentContent(progress.result)
           } else {
             setActiveStage(progress.stage, progress.message, progress.detail)
           }

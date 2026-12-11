@@ -32,9 +32,9 @@ export default function ProcessingPage() {
   const [stageElapsedSeconds, setStageElapsedSeconds] = useState(0)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
-  // Overall & Stage Timers
+  // Overall & Stage Timers (keep running smoothly until navigation replaces this page)
   useEffect(() => {
-    if (processingStatus !== 'processing') return
+    if (processingStatus !== 'processing' && processingStatus !== 'done') return
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1)
       setStageElapsedSeconds((prev) => prev + 1)
@@ -47,12 +47,13 @@ export default function ProcessingPage() {
     setStageElapsedSeconds(0)
   }, [activeStage, stageMessage])
 
-  // Navigate to /analysis/[id] when processing is done (leave time for final step animation)
+  // Navigate to /analysis/[id] as soon as report is ready and briefly animated
   useEffect(() => {
     if (currentContent && processingStatus === 'done' && !processingError) {
+      router.prefetch(`/analysis/${currentContent.id}`)
       const timer = setTimeout(() => {
         router.push(`/analysis/${currentContent.id}`)
-      }, 950)
+      }, 450)
       return () => clearTimeout(timer)
     }
   }, [currentContent, processingStatus, processingError, router])
@@ -175,8 +176,29 @@ export default function ProcessingPage() {
       {/* Center Section — UNTOUCHED Approved StagePoem + Live Session Card */}
       <div className="my-auto relative z-10 flex flex-col items-center w-full py-8">
         <div className="text-center max-w-[600px] px-3" role="status" aria-live="polite">
-          <h1 className="text-[26px] tracking-tight">{processingStatus === 'idle' ? 'No active analysis' : stageMessage || 'Waiting for a status update'}</h1>
-          <p className="mt-3 text-[14px] leading-relaxed text-[var(--color-text-secondary)]">{processingStatus === 'idle' ? 'This page has no active request. Return home to start an analysis.' : stageDetail}</p>
+          <h1 className="text-[26px] tracking-tight">
+            {processingStatus === 'idle'
+              ? 'No active analysis'
+              : processingStatus === 'done'
+              ? 'Opening your report...'
+              : stageMessage || 'Waiting for a status update'}
+          </h1>
+          <p className="mt-3 text-[14px] leading-relaxed text-[var(--color-text-secondary)]">
+            {processingStatus === 'idle'
+              ? 'This page has no active request. Return home to start an analysis.'
+              : processingStatus === 'done'
+              ? 'Your transcript and analysis are ready.'
+              : stageDetail}
+          </p>
+          {processingStatus === 'done' && (
+            <div className="mt-4 mx-auto w-40 h-1 rounded-full overflow-hidden bg-[var(--color-zone)]">
+              <motion.div
+                className="h-full w-1/2 rounded-full bg-[var(--color-accent)]"
+                animate={{ x: ['-100%', '200%'] }}
+                transition={{ duration: 1.0, repeat: Infinity, ease: 'easeInOut' }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Live Session Card & Real Backend Activity (Appears Underneath StagePoem) */}

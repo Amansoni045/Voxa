@@ -123,5 +123,26 @@ class NativeYouTubeTests(unittest.TestCase):
                 process_youtube_url('https://youtu.be/1aA1WGON49E')
 
 
+    def test_public_metadata_parses_iso_duration_language_and_gemini_duration_fallback(self):
+        from backend.audio.youtube_analysis import fetch_youtube_public_metadata
+
+        oembed_ok = Mock(ok=True)
+        oembed_ok.json.return_value = {'title': 'Trailer', 'author_name': 'IndiaMarvel'}
+        watch_html = Mock(
+            ok=True,
+            text='<meta itemprop="duration" content="PT2M15S"> "defaultAudioLanguage":"hi-IN"',
+        )
+        with patch('backend.audio.youtube_analysis.requests.get', side_effect=[oembed_ok, watch_html]):
+            meta = fetch_youtube_public_metadata('https://www.youtube.com/watch?v=1aA1WGON49E')
+            self.assertEqual(meta['duration_seconds'], 135)
+            self.assertEqual(meta['detected_language'], 'Hindi')
+
+        report = {**REPORT, 'detected_language': 'Hindi', 'duration_seconds': 142}
+        with patch.object(Settings, 'GEMINI_API_KEY', 'test-key'), patch('backend.audio.youtube_analysis.fetch_youtube_public_metadata', return_value={}), patch('backend.audio.youtube_analysis.requests.post', return_value=response(report)):
+            result = process_youtube_url('https://youtu.be/1aA1WGON49E')
+            self.assertEqual(result['metadata']['duration_seconds'], 142)
+            self.assertEqual(result['metadata']['detected_language'], 'Hindi')
+
+
 if __name__ == '__main__':
     unittest.main()
