@@ -1,22 +1,9 @@
 'use client'
 
 import { useState, useCallback, useRef } from 'react'
-import { validateAudioFile, validateYoutubeUrl } from '@/lib/api'
+import { validateAudioFile, validateYoutubeUrl } from '@/lib/validation'
 
-interface UseUploadReturn {
-  isDragging: boolean
-  error: string | null
-  handleFileSelect: (file: File) => void
-  handleDrop: (e: React.DragEvent<HTMLDivElement>) => void
-  handleDragOver: (e: React.DragEvent<HTMLDivElement>) => void
-  handleDragEnter: (e: React.DragEvent<HTMLDivElement>) => void
-  handleDragLeave: (e: React.DragEvent<HTMLDivElement>) => void
-  openFilePicker: () => void
-  fileInputRef: React.RefObject<HTMLInputElement | null>
-  clearError: () => void
-}
-
-export function useUpload(onFile: (file: File) => void): UseUploadReturn {
+export function useUpload(onFile: (file: File) => void) {
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const dragCounterRef = useRef(0)
@@ -76,20 +63,9 @@ export function useUpload(onFile: (file: File) => void): UseUploadReturn {
   }
 }
 
-interface UseYoutubeReturn {
-  url: string
-  setUrl: (url: string) => void
-  error: string | null
-  handleSubmit: () => void
-  isVisible: boolean
-  toggle: () => void
-  clearError: () => void
-}
-
-export function useYoutube(onUrl: (url: string) => void): UseYoutubeReturn {
+export function useYoutube(onUrl: (url: string) => void) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [isVisible, setIsVisible] = useState(false)
 
   const handleSubmit = useCallback(() => {
     const err = validateYoutubeUrl(url)
@@ -98,15 +74,10 @@ export function useYoutube(onUrl: (url: string) => void): UseYoutubeReturn {
       return
     }
     setError(null)
-    onUrl(url)
+    onUrl(url.trim())
   }, [url, onUrl])
-
-  const toggle = useCallback(() => {
-    setIsVisible((v) => !v)
-    setError(null)
-  }, [])
 
   const clearError = useCallback(() => setError(null), [])
 
-  return { url, setUrl, error, handleSubmit, isVisible, toggle, clearError }
+  return { url, setUrl, error, handleSubmit, clearError }
 }

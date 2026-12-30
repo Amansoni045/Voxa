@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Plus, Home, AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
 import { useContentStore } from '@/stores/content-store'
-import { MOCK_CONTENT, retryTranscriptSections } from '@/lib/api'
+import { MOCK_CONTENT } from '@/lib/demo'
+import { retryTranscriptSections } from '@/lib/api'
 import { getSectionResult } from '@/types/content'
 import { useScrollSpy } from '@/hooks/use-scroll-spy'
 import { TitleReveal } from '@/components/results/title-reveal'
@@ -45,7 +46,7 @@ export default function AnalysisPage() {
     }
   }, [currentContent, contentId, setCurrentContent])
 
-  const content = currentContent
+  const content = currentContent?.id === contentId ? currentContent : null
 
   const [titleRevealComplete, setTitleRevealComplete] = useState(false)
 
@@ -60,14 +61,9 @@ export default function AnalysisPage() {
     router.push('/')
   }, [setCurrentContent, router])
 
-  const isAnySectionFailed = useMemo(() => {
-    if (!content) return false
-    const s = getSectionResult(content.summary).status === 'FAILED'
-    const d = getSectionResult(content.key_decisions).status === 'FAILED'
-    const a = getSectionResult(content.action_items).status === 'FAILED'
-    const q = getSectionResult(content.questions).status === 'FAILED'
-    return s || d || a || q
-  }, [content])
+  const isAnySectionFailed = content && [
+    content.summary, content.key_decisions, content.action_items, content.questions,
+  ].some(section => getSectionResult(section).status === 'FAILED')
 
   const handleRetryAllFailedSections = async () => {
     if (!content?.transcript) return
@@ -185,7 +181,7 @@ export default function AnalysisPage() {
           </button>
 
           {/* Save Popover */}
-          <SavePopover meeting={content} size="sm" />
+          <SavePopover content={content} size="sm" />
         </div>
       </header>
 
@@ -223,7 +219,7 @@ export default function AnalysisPage() {
               <div className="flex items-center gap-3">
                 <AlertCircle className="text-amber-500 flex-shrink-0" size={20} />
                 <div className="text-[14px]" style={{ color: 'var(--color-text-primary)' }}>
-                  <p className="font-semibold">Part of your analysis couldn't be completed</p>
+                  <p className="font-semibold">Part of your analysis couldn’t be completed</p>
                   <p className="text-[13px] text-[var(--color-text-secondary)]">
                     We saved your transcript. You can retry the missing sections without re-transcribing audio.
                   </p>

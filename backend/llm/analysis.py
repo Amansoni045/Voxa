@@ -1,25 +1,29 @@
 import json
 import re
-from backend.config.settings import Settings
-from typing import Dict, Any, List
-from langchain_core.runnables import RunnableLambda, RunnableParallel
+from typing import Any, Dict, List
 
+from backend.config.settings import Settings
 from backend.llm.chains import build_extraction_chain
 from backend.llm.prompts import (
-    COMBINED_REPORT_PROMPT,
-    ACTION_ITEMS_EXTRACTION_PROMPT,
     ACTION_ITEMS_CLEANUP_PROMPT,
-    KEY_DECISIONS_EXTRACTION_PROMPT,
+    ACTION_ITEMS_EXTRACTION_PROMPT,
+    COMBINED_REPORT_PROMPT,
     KEY_DECISIONS_CLEANUP_PROMPT,
-    OPEN_QUESTIONS_EXTRACTION_PROMPT,
+    KEY_DECISIONS_EXTRACTION_PROMPT,
     OPEN_QUESTIONS_CLEANUP_PROMPT,
+    OPEN_QUESTIONS_EXTRACTION_PROMPT,
 )
-from backend.llm.summary import generate_summary, generate_title, split_transcript_for_summary
-from backend.models.meeting import MeetingAnalysis, SectionResult, SectionStatus
+from backend.llm.summary import (
+    generate_summary,
+    generate_title,
+    split_transcript_for_summary,
+)
 from backend.models.api import APIResponse
+from backend.models.meeting import MeetingAnalysis, SectionResult
 from backend.shared.logger import get_logger
 
 logger = get_logger("voxa.analysis")
+
 
 def is_empty_or_negative(text: str) -> bool:
     cleaned = text.strip().lower()
@@ -43,9 +47,6 @@ def is_empty_or_negative(text: str) -> bool:
     return any(cleaned.startswith(phrase) or bare == phrase for phrase in negative_phrases)
 
 
-def _is_empty_or_negative(text: str) -> bool:
-    return is_empty_or_negative(text)
-
 def extract_with_map_reduce(transcript: str, extraction_prompt: str, cleanup_prompt: str) -> str:
     if not transcript or not transcript.strip():
         return ""
@@ -57,9 +58,9 @@ def extract_with_map_reduce(transcript: str, extraction_prompt: str, cleanup_pro
     extraction_chain = build_extraction_chain(extraction_prompt, temperature=0.2)
     valid_partial_results: List[str] = []
 
-    for i, chunk in enumerate(chunks):
+    for chunk in chunks:
         res = extraction_chain.invoke(chunk)
-        if res and res.strip() and not _is_empty_or_negative(res):
+        if res and res.strip() and not is_empty_or_negative(res):
             valid_partial_results.append(res.strip())
 
     if not valid_partial_results:
@@ -73,15 +74,17 @@ def extract_with_map_reduce(transcript: str, extraction_prompt: str, cleanup_pro
     cleanup_res = cleanup_chain.invoke(combined_results)
     return cleanup_res.strip() if cleanup_res else ""
 
-def safe_run_section(func, transcript: str) -> SectionResult:
+
+def safe_run_section(func, transcript: str, *args) -> SectionResult:
     try:
-        raw_res = func(transcript)
-        if not raw_res or _is_empty_or_negative(raw_res):
+        raw_res = func(transcript, *args)
+        if not raw_res or is_empty_or_negative(raw_res):
             return SectionResult.empty()
         return SectionResult.ok(raw_res)
     except Exception as e:
         logger.error("Section extraction failed: %s", e)
         return SectionResult.fail(e, provider=Settings.LLM_PROVIDER, model_name=Settings.LLM_MODEL)
+
 
 def _parse_json_report(raw: str) -> Dict[str, str]:
     text = (raw or "").strip()
@@ -105,7 +108,11 @@ def _try_single_call_analysis(transcript: str, on_progress=None) -> Dict[str, An
     if len(chunks) != 1:
         return None
     if on_progress:
-        on_progress("understanding", "Analyzing transcript", "Generating summary, decisions, action items, and questions in a single free-tier pass.")
+        on_progress(
+            "understanding",
+            "Analyzing transcript",
+            "Generating summary, decisions, action items, and questions in a single free-tier pass.",
+        )
     try:
         chain = build_extraction_chain(COMBINED_REPORT_PROMPT, temperature=0.2)
         raw = chain.invoke(chunks[0])
@@ -122,7 +129,9 @@ def _try_single_call_analysis(transcript: str, on_progress=None) -> Dict[str, An
     try:
         fields = _parse_json_report(raw)
     except Exception as parse_err:
-        logger.warning("Single-call JSON parse failed (%s); falling back to per-section extraction.", parse_err)
+        logger.warning(
+            "Single-call JSON parse failed (%s); falling back to per-section extraction.", parse_err
+        )
         return None
 
     def to_section(val: str) -> SectionResult:
@@ -139,76 +148,64 @@ def _try_single_call_analysis(transcript: str, on_progress=None) -> Dict[str, An
     }
 
 
-def run_parallel_analysis(transcript: str, on_progress=None) -> Dict[str, Any]:
+def analyze_transcript(transcript: str, on_progress=None) -> Dict[str, Any]:
     single_call = _try_single_call_analysis(transcript, on_progress=on_progress)
     if single_call is not None:
         return single_call
 
-    def section(func, text, label):
+    # Long transcripts and malformed JSON use separate calls for each section.
+    def section(label, func, *args):
         if on_progress:
-            on_progress("understanding", f"Generating {label}", "Transcription is complete. Waiting for the analysis service to return this section.")
-        return safe_run_section(func, text)
+            on_progress(
+                "understanding",
+                f"Generating {label}",
+                "Waiting for the analysis service to return this section.",
+            )
+        return safe_run_section(func, transcript, *args)
 
-    def safe_title(t: str) -> str:
-        if on_progress:
-            on_progress("understanding", "Generating report title", "Report sections have finished. Waiting for a title from the analysis service.")
-        try:
-            return generate_title(t) or "Untitled Analysis"
-        except Exception:
-            return "Untitled Analysis"
+    report = {
+        "summary": section("summary", generate_summary),
+        "action_items": section(
+            "action items",
+            extract_with_map_reduce,
+            ACTION_ITEMS_EXTRACTION_PROMPT,
+            ACTION_ITEMS_CLEANUP_PROMPT,
+        ),
+        "key_decisions": section(
+            "key decisions",
+            extract_with_map_reduce,
+            KEY_DECISIONS_EXTRACTION_PROMPT,
+            KEY_DECISIONS_CLEANUP_PROMPT,
+        ),
+        "questions": section(
+            "open questions",
+            extract_with_map_reduce,
+            OPEN_QUESTIONS_EXTRACTION_PROMPT,
+            OPEN_QUESTIONS_CLEANUP_PROMPT,
+        ),
+    }
+    if on_progress:
+        on_progress(
+            "understanding", "Generating report title", "Waiting for a title from the analysis service."
+        )
+    try:
+        report["title"] = generate_title(transcript) or "Untitled Analysis"
+    except Exception:
+        report["title"] = "Untitled Analysis"
+    return report
 
-    parallel_pipeline = RunnableParallel(
-        summary=RunnableLambda(lambda t: section(generate_summary, t, "summary")),
-        action_items=RunnableLambda(
-            lambda t: section(
-                lambda text: extract_with_map_reduce(
-                    text, ACTION_ITEMS_EXTRACTION_PROMPT, ACTION_ITEMS_CLEANUP_PROMPT
-                ),
-                t, "action items",
-            )
-        ),
-        key_decisions=RunnableLambda(
-            lambda t: section(
-                lambda text: extract_with_map_reduce(
-                    text, KEY_DECISIONS_EXTRACTION_PROMPT, KEY_DECISIONS_CLEANUP_PROMPT
-                ),
-                t, "key decisions",
-            )
-        ),
-        questions=RunnableLambda(
-            lambda t: section(
-                lambda text: extract_with_map_reduce(
-                    text, OPEN_QUESTIONS_EXTRACTION_PROMPT, OPEN_QUESTIONS_CLEANUP_PROMPT
-                ),
-                t, "open questions",
-            )
-        ),
-        title=RunnableLambda(safe_title),
-    )
-    return parallel_pipeline.invoke(transcript, config={"max_concurrency": 1})
 
 def process_transcript_api(transcript: str, on_progress=None) -> Dict[str, Any]:
     try:
         if not transcript or not transcript.strip():
-            return APIResponse[MeetingAnalysis].fail(
-                message="Transcript text is empty or invalid.",
-                error_type="ValueError"
-            ).model_dump()
+            return (
+                APIResponse[MeetingAnalysis]
+                .fail(message="Transcript text is empty or invalid.", error_type="ValueError")
+                .model_dump()
+            )
 
-        raw_data = run_parallel_analysis(transcript, on_progress)
-
-        analysis = MeetingAnalysis(
-            title=raw_data.get("title", "Untitled Analysis"),
-            summary=raw_data.get("summary", SectionResult.empty()),
-            action_items=raw_data.get("action_items", SectionResult.empty()),
-            key_decisions=raw_data.get("key_decisions", SectionResult.empty()),
-            questions=raw_data.get("questions", SectionResult.empty()),
-        )
-
+        analysis = MeetingAnalysis(**analyze_transcript(transcript, on_progress))
         return APIResponse[MeetingAnalysis].ok(analysis).model_dump()
     except Exception as e:
         logger.exception("Error processing transcript in API pipeline")
-        return APIResponse[MeetingAnalysis].fail(
-            message=str(e),
-            error_type=type(e).__name__
-        ).model_dump()
+        return APIResponse[MeetingAnalysis].fail(message=str(e), error_type=type(e).__name__).model_dump()

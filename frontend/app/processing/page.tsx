@@ -28,24 +28,19 @@ export default function ProcessingPage() {
 
   const resetProcessing = useContentStore((s) => s.resetProcessing)
 
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const [stageElapsedSeconds, setStageElapsedSeconds] = useState(0)
+  const startedAt = useContentStore(s => s.startedAt)
+  const stageStartedAt = useContentStore(s => s.stageStartedAt)
+  const [now, setNow] = useState(Date.now)
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
-  // Overall & Stage Timers (keep running smoothly until navigation replaces this page)
   useEffect(() => {
-    if (processingStatus !== 'processing' && processingStatus !== 'done') return
-    const timer = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1)
-      setStageElapsedSeconds((prev) => prev + 1)
-    }, 1000)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [processingStatus])
+  }, [])
 
-  // Reset stage timer when activeStage changes
-  useEffect(() => {
-    setStageElapsedSeconds(0)
-  }, [activeStage, stageMessage])
+  function secondsSince(time: number) {
+    return time ? Math.max(0, Math.floor((now - time) / 1000)) : 0
+  }
 
   // Navigate to /analysis/[id] as soon as report is ready and briefly animated
   useEffect(() => {
@@ -128,7 +123,6 @@ export default function ProcessingPage() {
     )
   }
 
-  // ─── Approved Processing View (StagePoem + Live Session Card) ──────
   return (
     <main
       className="min-h-dvh flex flex-col justify-between relative overflow-hidden px-6 py-6"
@@ -146,7 +140,7 @@ export default function ProcessingPage() {
         }}
       />
 
-      {/* Header — Logo + Cancel + Search (Background Experience) */}
+      {/* Header — Logo + Cancel + Search */}
       <header className="w-full flex items-center justify-between z-20">
         <Logo size="md" />
 
@@ -173,7 +167,6 @@ export default function ProcessingPage() {
         </div>
       </header>
 
-      {/* Center Section — UNTOUCHED Approved StagePoem + Live Session Card */}
       <div className="my-auto relative z-10 flex flex-col items-center w-full py-8">
         <div className="text-center max-w-[600px] px-3" role="status" aria-live="polite">
           <h1 className="text-[26px] tracking-tight">
@@ -201,19 +194,18 @@ export default function ProcessingPage() {
           )}
         </div>
 
-        {/* Live Session Card & Real Backend Activity (Appears Underneath StagePoem) */}
         {processingStatus !== 'idle' && <LiveSessionCard
           activeStage={activeStage}
           observedStages={observedStages}
           youtubeProvider={youtubeProvider}
-          lastBackendResponseAt={lastBackendResponseAt}
+          responseAge={lastBackendResponseAt ? secondsSince(lastBackendResponseAt) : null}
           sourceName={sourceName}
           sourceType={processingSourceType ?? 'recording'}
           channelName={processingMetadata?.channelName ?? currentContent?.metadata?.channelName}
           durationSeconds={processingMetadata?.duration_seconds ?? currentContent?.metadata?.duration_seconds}
           detectedLanguage={processingMetadata?.detected_language ?? currentContent?.metadata?.detected_language}
-          elapsedSeconds={elapsedSeconds}
-          stageElapsedSeconds={stageElapsedSeconds}
+          elapsedSeconds={secondsSince(startedAt)}
+          stageElapsedSeconds={secondsSince(stageStartedAt)}
         />}
       </div>
 
@@ -221,7 +213,7 @@ export default function ProcessingPage() {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenAnalyzeAnother={() => {}}
+        onOpenAnalyzeAnother={handleCancel}
       />
     </main>
   )

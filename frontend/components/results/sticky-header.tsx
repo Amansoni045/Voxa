@@ -88,7 +88,7 @@ export function StickyHeader({ content, titleRevealComplete, onAnalyzeAnother }:
                 <span>Analyze Another</span>
               </button>
             )}
-            <SavePopover meeting={content} size="sm" />
+            <SavePopover content={content} size="sm" />
           </div>
         </motion.header>
       )}

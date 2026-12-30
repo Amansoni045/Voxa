@@ -1,5 +1,4 @@
-import type { ActionItem, Decision, Question, TranscriptParagraph } from '@/types/meeting'
-import { generateId } from '@/lib/utils'
+import type { ActionItem, Decision, Question, TranscriptParagraph } from '@/types/content'
 
 /**
  * Parse action items from LLM text output.
@@ -11,7 +10,7 @@ import { generateId } from '@/lib/utils'
  *   Task: Review contracts
  *   Owner: Marcus
  */
-export function parseActionItems(text: string): ActionItem[] {
+export function parseActionItems(text: string, contentId = 'report'): ActionItem[] {
   if (!text?.trim()) return []
 
   const items: ActionItem[] = []
@@ -27,7 +26,7 @@ export function parseActionItems(text: string): ActionItem[] {
 
     const flushCurrent = () => {
       if (task) {
-        items.push({ id: generateId(), task, owner, deadline, completed: false })
+        items.push({ id: `${contentId}-task-${items.length}`, task, owner, deadline })
         task = ''
         owner = undefined
         deadline = undefined
@@ -78,7 +77,7 @@ export function parseDecisions(text: string): Decision[] {
   for (const line of lines) {
     const clean = line.replace(/^\d+[.):\-]\s*/, '').replace(/^[-*•]\s*/, '').trim()
     if (clean) {
-      decisions.push({ id: generateId(), text: clean, number: number++ })
+      decisions.push({ id: String(number), text: clean, number: number++ })
     }
   }
 
@@ -98,7 +97,7 @@ export function parseQuestions(text: string): Question[] {
   for (const line of lines) {
     const clean = line.replace(/^\d+[.):\-]\s*/, '').replace(/^[-*•]\s*/, '').trim()
     if (clean) {
-      questions.push({ id: generateId(), text: clean, number: number++ })
+      questions.push({ id: String(number), text: clean, number: number++ })
     }
   }
 
@@ -124,7 +123,7 @@ export function parseTranscript(text: string): TranscriptParagraph[] {
   const flush = () => {
     if (currentLines.length) {
       paragraphs.push({
-        id: generateId(),
+        id: String(paragraphs.length),
         speaker: currentSpeaker,
         text: currentLines.join(' '),
       })
@@ -153,7 +152,7 @@ export function parseTranscript(text: string): TranscriptParagraph[] {
     const chunkSize = 80
     for (let i = 0; i < words.length; i += chunkSize) {
       paragraphs.push({
-        id: generateId(),
+        id: String(paragraphs.length),
         text: words.slice(i, i + chunkSize).join(' '),
       })
     }

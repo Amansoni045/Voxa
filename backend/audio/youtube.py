@@ -2,10 +2,11 @@ import glob
 import os
 import shutil
 import uuid
+
 import yt_dlp
+
 from backend.config.constants import DOWNLOAD_DIR
 from backend.shared.cleanup import cleanup_files
-from backend.shared.file_utils import ensure_directory
 from backend.shared.logger import get_logger
 
 logger = get_logger("voxa.youtube")
@@ -29,7 +30,7 @@ def download_error_message(error: Exception, warnings=()) -> str:
 
 
 def download_youtube_audio(url: str) -> str:
-    ensure_directory(DOWNLOAD_DIR)
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     prefix = os.path.join(DOWNLOAD_DIR, f"voxa_{uuid.uuid4().hex}_")
     warnings = []
     class DownloadLogger:
@@ -56,7 +57,6 @@ def download_youtube_audio(url: str) -> str:
     if node:
         options["js_runtimes"] = {"node": {"path": node}}
     try:
-        # Conversion happens once in process_audio_input, using incremental FFmpeg.
         with yt_dlp.YoutubeDL(options) as downloader:
             info = downloader.extract_info(url, download=True)
             path = downloader.prepare_filename(info)

@@ -20,44 +20,20 @@ export function getContentTypeBadge(type: ContentType): string {
   }
 }
 
-export function getOverviewSectionLabel(type: ContentType): string {
-  switch (type) {
-    case 'youtube':
-      return 'Video Overview'
-    case 'meeting':
-      return 'Meeting Overview'
-    case 'podcast':
-      return 'Podcast Overview'
-    case 'lecture':
-      return 'Lecture Overview'
-    case 'interview':
-      return 'Interview Overview'
-    case 'video':
-      return 'Video Overview'
-    case 'recording':
-    default:
-      return 'Recording Overview'
-  }
+function sourceLabel(type: ContentType) {
+  return type === 'youtube' ? 'Video' : getContentTypeBadge(type)
 }
 
-export function getAskHeaderLabel(type: ContentType): string {
-  switch (type) {
-    case 'youtube':
-      return 'Ask about this video'
-    case 'meeting':
-      return 'Ask about this meeting'
-    case 'podcast':
-      return 'Ask about this podcast'
-    case 'lecture':
-      return 'Ask about this lecture'
-    case 'interview':
-      return 'Ask about this interview'
-    case 'video':
-      return 'Ask about this video'
-    case 'recording':
-    default:
-      return 'Ask about this recording'
-  }
+export function getOverviewSectionLabel(type: ContentType) {
+  return `${sourceLabel(type)} Overview`
+}
+
+export function getAskHeaderLabel(type: ContentType) {
+  return `Ask about this ${sourceLabel(type).toLowerCase()}`
+}
+
+export function getTranscriptEmptyMessage(type: ContentType) {
+  return `No transcript available for this ${sourceLabel(type).toLowerCase()}.`
 }
 
 export function getAskPlaceholder(type: ContentType): string {
@@ -77,24 +53,6 @@ export function getAskPlaceholder(type: ContentType): string {
     case 'recording':
     default:
       return 'Ask a question about this recording...'
-  }
-}
-
-export function getTranscriptEmptyMessage(type: ContentType): string {
-  switch (type) {
-    case 'youtube':
-      return 'No transcript available for this video.'
-    case 'meeting':
-      return 'No transcript available for this meeting.'
-    case 'podcast':
-      return 'No transcript available for this podcast.'
-    case 'lecture':
-      return 'No transcript available for this lecture.'
-    case 'interview':
-      return 'No transcript available for this interview.'
-    case 'recording':
-    default:
-      return 'No transcript available for this recording.'
   }
 }
 
@@ -130,22 +88,4 @@ export function getActionsEmptyMessage(type: ContentType): string {
     default:
       return 'No action items extracted from this content.'
   }
-}
-
-export function getQuestionsEmptyMessage(type: ContentType): string {
-  return 'Everything seems resolved.'
-}
-
-export function getHeroHeadline(type?: ContentType): string {
-  return 'Any content, distilled.'
-}
-
-export function getHeroSubheading(type?: ContentType): string {
-  return 'Drop in a recording, paste a YouTube link, or upload any file. We handle the rest.'
-}
-
-export function getProcessingTitle(sourceName?: string | null, type?: ContentType | null): string {
-  if (!sourceName) return 'Distilling content...'
-  const badge = type ? getContentTypeBadge(type) : 'Content'
-  return `Distilling ${badge.toLowerCase()}...`
 }

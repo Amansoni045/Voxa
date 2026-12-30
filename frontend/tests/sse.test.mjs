@@ -1,8 +1,9 @@
-const { test } = require('node:test')
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const vm = require('node:vm')
-const ts = require('typescript')
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import ts from 'typescript'
+
 const code = ts.transpileModule(fs.readFileSync('lib/api.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
@@ -153,11 +154,7 @@ test('parseActionItems handles single-newline lists and bulleted Task/Owner/Dead
   const parserCode = ts.transpileModule(fs.readFileSync('lib/parsers.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
-  let seq = 0
-  const parserCtx = {
-    exports: {},
-    require: (id) => (id === '@/lib/utils' ? { generateId: () => `id-${++seq}` } : {}),
-  }
+  const parserCtx = { exports: {} }
   vm.runInNewContext(parserCode, parserCtx)
   const parseActionItems = parserCtx.exports.parseActionItems
 
@@ -173,6 +170,9 @@ test('parseActionItems handles single-newline lists and bulleted Task/Owner/Dead
 
   const numbered = parseActionItems('1. Install dependencies\n2. Run the verification suite')
   assert.equal(numbered.length, 2)
+  const taskId = id => parseActionItems('Task: Publish notes', id)[0].id
+  assert.equal(taskId('one'), taskId('one'))
+  assert.notEqual(taskId('one'), taskId('two'))
   assert.deepEqual(Array.from(numbered, i => i.task), ['Install dependencies', 'Run the verification suite'])
 })
 
@@ -195,4 +195,19 @@ test('SSE resolves immediately after receiving result even if stream stays open'
   const res = await consume(openAfterResult, () => {}, { idleTimeoutMs: 50, totalTimeoutMs: 100 })
   assert.equal(res.id, 'done-1')
   assert.equal(cancelled, true)
+})
+
+test('YouTube validation accepts supported video links and rejects other pages', () => {
+  const code = ts.transpileModule(fs.readFileSync('lib/validation.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const sandbox = { exports: {}, URL }
+  vm.runInNewContext(code, sandbox)
+  const { extractYoutubeId } = sandbox.exports
+  for (const link of ['youtu.be/1aA1WGON49E?t=2', 'www.youtube.com/watch?v=1aA1WGON49E', 'm.youtube.com/shorts/1aA1WGON49E', 'youtube.com/live/1aA1WGON49E']) {
+    assert.equal(extractYoutubeId('https://' + link), '1aA1WGON49E')
+  }
+  for (const link of ['https://youtube.com/', 'https://youtube.com.evil.test/watch?v=1aA1WGON49E', 'https://youtu.be/bad']) {
+    assert.equal(extractYoutubeId(link), null)
+  }
 })

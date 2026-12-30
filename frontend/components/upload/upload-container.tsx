@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { UploadZone } from '@/components/upload/upload-zone'
 import { YouTubeInput } from '@/components/upload/youtube-input'
-import { Upload, Link2, Mic } from 'lucide-react'
+import { Upload, Link2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface UploadContainerProps {
@@ -56,7 +56,7 @@ export function UploadContainer({ onFile, onUrl }: UploadContainerProps) {
           )}
         >
           <Link2 size={14} strokeWidth={2} />
-          <span>Paste YouTube or Media Link</span>
+          <span>Paste YouTube link</span>
         </button>
       </div>
 

@@ -17,6 +17,33 @@ from backend.audio.transcription import transcribe_all
 
 
 class BackendTests(unittest.TestCase):
+    def test_audio_segments_preserve_duration_and_special_filenames(self):
+        from backend.audio.chunking import prepare_audio
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, 'review [final] 100%.wav')
+            with wave.open(source, 'wb') as audio:
+                audio.setparams((1, 2, 16000, 0, 'NONE', 'NONE'))
+                audio.writeframes(bytes(32000 * 61))
+            with patch('backend.audio.chunking.AUDIO_CHUNK_MINUTES', 1):
+                chunks, duration = prepare_audio(source, directory)
+            self.assertEqual(len(chunks), 2)
+            self.assertAlmostEqual(duration, 61)
+
+    def test_long_report_fallback_retains_successful_sections(self):
+        from backend.llm.analysis import process_transcript_api
+
+        with patch('backend.llm.analysis.generate_summary', return_value='Summary'), \
+             patch('backend.llm.analysis.extract_with_map_reduce', side_effect=['Publish notes', RuntimeError('failed'), 'None']), \
+             patch('backend.llm.analysis.generate_title', return_value='Review'):
+            report = process_transcript_api('Long transcript. ' * 800)['data']
+        self.assertEqual(report['title'], 'Review')
+        self.assertEqual(report['summary']['content'], 'Summary')
+        self.assertEqual(report['action_items']['content'], 'Publish notes')
+        self.assertEqual(report['key_decisions']['status'], 'FAILED')
+        self.assertEqual(report['questions']['status'], 'EMPTY')
+
+
     def test_boot_without_keys(self):
         with patch.object(Settings, 'GROQ_API_KEY', ''), TestClient(app) as client:
             self.assertEqual(client.get('/health').status_code, 200)
@@ -51,15 +78,13 @@ class BackendTests(unittest.TestCase):
         asyncio.run(run())
 
     def test_groq_bypasses_local_language_model_and_propagates_failure(self):
-        with patch.object(Settings, 'TRANSCRIPTION_PROVIDER', 'groq'), tempfile.TemporaryDirectory() as cache:
-            with patch('backend.audio.transcription.get_checkpoint_cache_dir', return_value=cache), patch('backend.audio.transcription.detect_audio_language') as detect:
-                with patch('backend.audio.transcription.transcribe_chunk_groq', return_value='spoken text'):
-                    self.assertEqual(transcribe_all(['fake.wav']), 'spoken text')
-                detect.assert_not_called()
-        with tempfile.TemporaryDirectory() as cache:
-            with patch('backend.audio.transcription.get_checkpoint_cache_dir', return_value=cache), patch('backend.audio.transcription.transcribe_chunk', side_effect=RuntimeError('quota')):
-                with self.assertRaisesRegex(RuntimeError, 'Transcription failed'):
-                    transcribe_all(['fake.wav'])
+        with patch.object(Settings, 'TRANSCRIPTION_PROVIDER', 'groq'), patch('backend.audio.transcription.detect_audio_language') as detect:
+            with patch('backend.audio.transcription.transcribe_chunk_groq', side_effect=['first', 'second']):
+                self.assertEqual(transcribe_all(['one.wav', 'two.wav']), 'first second')
+            detect.assert_not_called()
+        with patch('backend.audio.transcription.transcribe_chunk', side_effect=['first', RuntimeError('quota')]):
+            with self.assertRaisesRegex(RuntimeError, 'Transcription failed for chunk 2/2'):
+                transcribe_all(['one.wav', 'two.wav'])
 
     def test_health_stays_responsive_and_busy_jobs_are_rejected(self):
         started, release = threading.Event(), threading.Event()
@@ -89,7 +114,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(client.post('/chat', json={'question': 'Who?'}).status_code, 400)
 
     def test_real_audio_conversion_and_cleanup(self):
-        from backend.app import process_meeting
+        from backend.audio.pipeline import process_meeting
         with tempfile.TemporaryDirectory() as directory:
             source = os.path.join(directory, 'sample.wav')
             with wave.open(source, 'wb') as audio:
@@ -97,12 +122,12 @@ class BackendTests(unittest.TestCase):
                 audio.setsampwidth(2)
                 audio.setframerate(16000)
                 audio.writeframes(b'\0\0' * 16000)
-            with patch('backend.app.transcribe_all', return_value='A real transcript'), patch('backend.app.process_transcript_api', return_value={'data': {}}):
+            with patch('backend.audio.pipeline.transcribe_all', return_value='A real transcript'), patch('backend.audio.pipeline.process_transcript_api', return_value={'data': {}}):
                 self.assertEqual(process_meeting(source)['transcript'], 'A real transcript')
             self.assertEqual(os.listdir(directory), ['sample.wav'])
 
     def test_processing_reports_actual_work_in_order(self):
-        from backend.app import process_meeting
+        from backend.audio.pipeline import process_meeting
         updates = []
         def report(stage, message, detail):
             updates.append(stage)
@@ -119,7 +144,7 @@ class BackendTests(unittest.TestCase):
                 audio.setsampwidth(2)
                 audio.setframerate(16000)
                 audio.writeframes(b'\0\0' * 16000)
-            with patch('backend.app.transcribe_all', side_effect=transcribe), patch('backend.app.process_transcript_api', side_effect=analyze):
+            with patch('backend.audio.pipeline.transcribe_all', side_effect=transcribe), patch('backend.audio.pipeline.process_transcript_api', side_effect=analyze):
                 result = process_meeting(source, on_progress=report)
             self.assertEqual(updates, ['preparing', 'transcribing', 'understanding', 'generating_report'])
             self.assertEqual(result['metadata']['duration_seconds'], 1)
@@ -140,7 +165,7 @@ class BackendTests(unittest.TestCase):
             self.assertNotIn('loading_model', body)
 
     def test_provider_quota_failure_is_not_reported_as_complete(self):
-        from backend.app import process_meeting
+        from backend.audio.pipeline import process_meeting
         updates = []
         failure = {'status': 'FAILED', 'developer_details': {'code': 429}}
         analysis = {'success': True, 'data': {key: failure for key in ['summary', 'key_decisions', 'action_items', 'questions']}}
@@ -151,7 +176,7 @@ class BackendTests(unittest.TestCase):
                 audio.setsampwidth(2)
                 audio.setframerate(16000)
                 audio.writeframes(b'\0\0' * 16000)
-            with patch('backend.app.transcribe_all', return_value='hello'), patch('backend.app.process_transcript_api', return_value=analysis):
+            with patch('backend.audio.pipeline.transcribe_all', return_value='hello'), patch('backend.audio.pipeline.process_transcript_api', return_value=analysis):
                 with self.assertRaisesRegex(RuntimeError, 'quota'):
                     process_meeting(source, on_progress=lambda stage, *args: updates.append(stage))
             self.assertNotIn('generating_report', updates)
@@ -166,7 +191,7 @@ class BackendTests(unittest.TestCase):
 
     def test_single_call_analysis_and_outdated_model_error_reporting(self):
         from backend.llm.analysis import process_transcript_api
-        from backend.app import process_meeting
+        from backend.audio.pipeline import process_meeting
 
         sample_json = '{"title":"Launch sync","summary":"- Reviewed rollout","key_decisions":"1. Ship Friday","action_items":"Task: Tag release\\nOwner: Maya","questions":"1. Are docs ready?"}'
         with patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
@@ -210,7 +235,7 @@ class BackendTests(unittest.TestCase):
                 audio.setsampwidth(2)
                 audio.setframerate(16000)
                 audio.writeframes(b'\0\0' * 16000)
-            with patch('backend.app.transcribe_all', return_value='hello'), patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
+            with patch('backend.audio.pipeline.transcribe_all', return_value='hello'), patch('backend.llm.analysis.build_extraction_chain') as chain_factory:
                 chain_factory.return_value.invoke.side_effect = decommissioned
                 with self.assertRaisesRegex(RuntimeError, 'old-model.*outdated'):
                     process_meeting(source)

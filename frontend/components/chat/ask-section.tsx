@@ -31,11 +31,11 @@ export function AskSection({ contentId, sourceType = 'recording' }: AskSectionPr
         const content = state.currentContent?.id === contentId ? state.currentContent : null
         const answer = await chatWithMeeting(contentId, question, content?.transcript)
         addQAPair(contentId, { question, answer })
-      } catch (err: any) {
+      } catch (err) {
         addQAPair(contentId, {
           question,
           answer:
-            err.message ||
+            err instanceof Error ? err.message :
             "We couldn't get an answer right now. Please make sure the Voxa backend server is running and try again.",
         })
       } finally {

@@ -32,7 +32,7 @@ export function SectionErrorCard({
 
         <div className="flex flex-col gap-1 flex-1 min-w-0">
           <h4 className="text-[15px] font-semibold tracking-[-0.01em]" style={{ color: 'var(--color-text-primary)' }}>
-            We couldn't finish the {sectionTitle.toLowerCase()} section
+            We couldn’t finish the {sectionTitle.toLowerCase()} section
           </h4>
           <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--color-text-secondary)' }}>
             {sectionResult.reason || 'We analyzed your recording, but one of our analysis services was temporarily unavailable during this section.'}

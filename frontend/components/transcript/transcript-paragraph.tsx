@@ -1,9 +1,8 @@
 'use client'
 
 import { useState, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
-import type { TranscriptParagraph } from '@/types/meeting'
+import type { TranscriptParagraph } from '@/types/content'
 
 interface TranscriptParagraphProps {
   paragraph: TranscriptParagraph

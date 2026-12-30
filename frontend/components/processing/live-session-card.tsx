@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Check, Clock } from 'lucide-react'
 import type { RealStage } from '@/stores/content-store'
@@ -62,11 +61,11 @@ interface Props {
   detectedLanguage?: string
   elapsedSeconds: number
   stageElapsedSeconds: number
-  lastBackendResponseAt: number | null
+  responseAge: number | null
 }
 
 export function LiveSessionCard({ activeStage, observedStages, youtubeProvider, sourceName, sourceType = 'recording', channelName, durationSeconds,
-  detectedLanguage, elapsedSeconds, stageElapsedSeconds, lastBackendResponseAt }: Props) {
+  detectedLanguage, elapsedSeconds, stageElapsedSeconds, responseAge }: Props) {
   const steps = getProcessingSteps(sourceType, youtubeProvider, activeStage, observedStages)
   const confirmedMaxIndex = activeStage === 'done'
     ? steps.length
@@ -75,27 +74,16 @@ export function LiveSessionCard({ activeStage, observedStages, youtubeProvider, 
         ...steps.map((s, idx) => (s.id === activeStage || observedStages.includes(s.id) ? idx : -1))
       )
 
-  const [visualStepIndex, setVisualStepIndex] = useState(0)
-
-  useEffect(() => {
-    if (visualStepIndex < confirmedMaxIndex) {
-      const timer = setTimeout(() => {
-        setVisualStepIndex((prev) => Math.min(prev + 1, confirmedMaxIndex))
-      }, 550)
-      return () => clearTimeout(timer)
-    }
-  }, [visualStepIndex, confirmedMaxIndex])
-
   return (
     <div className="w-full max-w-[520px] flex flex-col gap-5 mt-8 mx-auto text-[13px]">
       <div role="status" className="p-4 rounded-[16px] border border-[var(--color-border)] leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
         <p><Clock size={13} className="inline mr-2" />Elapsed: {Math.floor(elapsedSeconds / 60)}m {elapsedSeconds % 60}s · Current step: {stageElapsedSeconds}s</p>
-        <p className="mt-1">{lastBackendResponseAt
-          ? `Last backend response: ${Math.max(0, Math.floor((Date.now() - lastBackendResponseAt) / 1000))}s ago. A response confirms the connection, not completion.`
+        <p className="mt-1">{responseAge !== null
+          ? `Last backend response: ${responseAge}s ago. A response confirms the connection, not completion.`
           : 'No processing update has been received from the backend yet.'}</p>
         {stageElapsedSeconds >= 60 && (
           <p className="mt-2 text-amber-500">
-            {lastBackendResponseAt && Date.now() - lastBackendResponseAt < 25000
+            {responseAge !== null && responseAge < 25
               ? `Still processing (${stageElapsedSeconds}s on this step). Longer videos can take 1–3 minutes; connection is active. You can keep waiting or cancel.`
               : `No new processing update has been received for ${stageElapsedSeconds}s. Completion time is unknown. You can keep waiting or cancel.`}
           </p>
@@ -113,8 +101,8 @@ export function LiveSessionCard({ activeStage, observedStages, youtubeProvider, 
       <div className="p-5 rounded-[20px] border border-[var(--color-border)] flex flex-col gap-3.5" style={{ backgroundColor: 'var(--color-surface)' }}>
         <h2 className="uppercase tracking-wider text-[12px]">Processing steps</h2>
         {steps.map(({ id, label }, idx) => {
-          const completed = idx < visualStepIndex && (observedStages.includes(id) || activeStage === 'done' || idx < confirmedMaxIndex)
-          const active = !completed && idx === visualStepIndex && activeStage !== 'done'
+          const completed = idx < confirmedMaxIndex
+          const active = idx === confirmedMaxIndex
           return (
             <div key={id} className="flex flex-col gap-1.5">
               <div className={`flex items-center gap-3 transition-opacity duration-300 ${active ? 'opacity-100' : completed ? 'opacity-80' : 'opacity-40'}`}>

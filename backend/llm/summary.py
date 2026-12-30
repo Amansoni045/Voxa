@@ -1,15 +1,20 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from backend.config.constants import SUMMARIZE_CHUNK_SIZE, SUMMARIZE_CHUNK_OVERLAP
-from backend.llm.client import get_llm_client
-from backend.llm.prompts import MAP_SUMMARY_PROMPT, COMBINED_SUMMARY_PROMPT, TITLE_PROMPT
+
+from backend.config.constants import SUMMARIZE_CHUNK_OVERLAP, SUMMARIZE_CHUNK_SIZE
 from backend.llm.chains import build_extraction_chain
+from backend.llm.prompts import (
+    COMBINED_SUMMARY_PROMPT,
+    MAP_SUMMARY_PROMPT,
+    TITLE_PROMPT,
+)
+
 
 def split_transcript_for_summary(transcript: str) -> list:
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=SUMMARIZE_CHUNK_SIZE,
-        chunk_overlap=SUMMARIZE_CHUNK_OVERLAP
+        chunk_size=SUMMARIZE_CHUNK_SIZE, chunk_overlap=SUMMARIZE_CHUNK_OVERLAP
     )
     return splitter.split_text(transcript)
+
 
 def generate_summary(transcript: str) -> str:
     if not transcript or not transcript.strip():
@@ -36,13 +41,7 @@ def generate_summary(transcript: str) -> str:
 
     return current_summaries[0]
 
+
 def generate_title(transcript: str) -> str:
-    llm = get_llm_client(temperature=0.3, max_tokens=64)
-    from langchain_core.prompts import ChatPromptTemplate
-    from langchain_core.output_parsers import StrOutputParser
-    chain = (
-        ChatPromptTemplate.from_messages([("system", TITLE_PROMPT), ("human", "{text}")])
-        | llm
-        | StrOutputParser()
-    )
-    return chain.invoke({"text": transcript[:2000]})
+    chain = build_extraction_chain(TITLE_PROMPT, temperature=0.3, max_tokens=64)
+    return chain.invoke(transcript[:2000])

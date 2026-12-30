@@ -69,7 +69,6 @@ export interface ActionItem {
   task: string
   owner?: string
   deadline?: string
-  completed: boolean
 }
 
 export interface Decision {
@@ -96,11 +95,6 @@ export interface QAPair {
   question: string
   answer: string
   timestamp: Date
-}
-
-export interface ProcessingStage {
-  label: string
-  durationMs: number
 }
 
 export type ProcessingStatus = 'idle' | 'processing' | 'done' | 'error'

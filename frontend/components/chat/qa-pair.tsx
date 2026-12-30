@@ -2,7 +2,7 @@
 
 import { motion } from 'framer-motion'
 import { answerAppear } from '@/lib/motion'
-import type { QAPair } from '@/types/meeting'
+import type { QAPair } from '@/types/content'
 
 interface QAPairProps {
   pair: QAPair

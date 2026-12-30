@@ -140,29 +140,6 @@
 
 /* ─── Utilities ──────────────────────────────────────────── */
 @layer utilities {
-  .text-primary { color: var(--color-text-primary); }
-  .text-secondary { color: var(--color-text-secondary); }
-  .text-tertiary { color: var(--color-text-tertiary); }
-  .text-quarternary { color: var(--color-text-quarternary); }
-  .text-accent { color: var(--color-accent); }
-  .text-success { color: var(--color-success); }
-  .text-error { color: var(--color-error); }
-
-  .bg-voxa { background-color: var(--color-bg); }
-  .bg-surface { background-color: var(--color-surface); }
-  .bg-zone { background-color: var(--color-zone); }
-  .bg-accent-light { background-color: var(--color-accent-light); }
-  .bg-success-light { background-color: var(--color-success-light); }
-
-  .border-voxa { border-color: var(--color-border); }
-  .border-accent { border-color: var(--color-accent); }
-  .border-separator { border-color: var(--color-separator); }
-
-  .shadow-voxa-sm { box-shadow: var(--shadow-sm); }
-  .shadow-voxa-md { box-shadow: var(--shadow-md); }
-  .shadow-voxa-lg { box-shadow: var(--shadow-lg); }
-  .shadow-voxa-popover { box-shadow: var(--shadow-popover); }
-
   /* Upload zone breathing keyframe */
   @keyframes zone-breathe {
     0%, 100% { opacity: 0; }
@@ -171,16 +148,6 @@
 
   .zone-breathe {
     animation: zone-breathe 3s ease-in-out infinite;
-  }
-
-  /* Stage bar flash */
-  @keyframes bar-flash {
-    0% { opacity: 1; }
-    100% { opacity: 0; }
-  }
-
-  .bar-flash {
-    animation: bar-flash 700ms ease-out forwards;
   }
 
   /* Warm ambient shift */

@@ -1,6 +1,8 @@
 from enum import Enum
-from typing import Optional, Any
-from pydantic import BaseModel, Field
+from typing import Optional
+
+from pydantic import BaseModel
+
 
 class SectionStatus(str, Enum):
     SUCCESS = "SUCCESS"
@@ -68,9 +70,3 @@ class MeetingAnalysis(BaseModel):
     key_decisions: SectionResult
     questions: SectionResult
     metadata: Optional[MeetingMetadata] = None
-
-class MeetingTitle(BaseModel):
-    title: str = Field(..., description="Short professional title for the meeting")
-
-class MeetingSummary(BaseModel):
-    summary: str = Field(..., description="Concise bulleted summary of the meeting")

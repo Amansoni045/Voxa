@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useCallback } from 'react'
+import { useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUpload } from '@/hooks/use-upload'
 import { cn } from '@/lib/utils'
@@ -48,7 +48,7 @@ export function UploadZone({ onFile, className }: UploadZoneProps) {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".mp3,.mp4,.wav,.m4a,.ogg,.webm,.mkv"
+        accept=".mp3,.mp4,.wav,.m4a,.ogg,.webm,.mkv,.mov,.avi"
         onChange={handleInputChange}
         className="sr-only"
         aria-label="Upload meeting recording"

@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Download, Check } from 'lucide-react'
 import * as Popover from '@radix-ui/react-popover'
 import { popoverVariants } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import type { MeetingAnalysis } from '@/types/meeting'
+import type { ContentAnalysis } from '@/types/content'
+import { downloadReport } from '@/lib/download'
 
 const FORMATS = [
   {
@@ -32,32 +33,34 @@ const FORMATS = [
 type Format = (typeof FORMATS)[number]['id']
 
 interface SavePopoverProps {
-  meeting: MeetingAnalysis
+  content: ContentAnalysis
   size?: 'sm' | 'md'
 }
 
-export function SavePopover({ meeting, size = 'md' }: SavePopoverProps) {
+export function SavePopover({ content, size = 'md' }: SavePopoverProps) {
   const [open, setOpen] = useState(false)
-  const [downloading, setDownloading] = useState<Format | null>(null)
-  const [downloaded, setDownloaded] = useState<Format | null>(null)
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const downloading = status === 'saving'
+  const downloaded = status === 'saved'
 
-  const handleFormat = useCallback(
-    async (format: Format) => {
-      setDownloading(format)
-      setOpen(false)
+  async function handleFormat(format: Format) {
+    setOpen(false)
+    setStatus('saving')
+    try {
+      await downloadReport(content, format)
+      setStatus('saved')
+      setTimeout(() => setStatus('idle'), 2000)
+    } catch {
+      setStatus('failed')
+    }
+  }
 
-      // Simulate download — in production, hit the backend export endpoint
-      await new Promise((r) => setTimeout(r, 800))
-
-      setDownloading(null)
-      setDownloaded(format)
-      setTimeout(() => setDownloaded(null), 2000)
-    },
-    []
-  )
-
-  const buttonLabel =
-    downloaded ? 'Downloaded' : downloading ? 'Downloading...' : 'Save a copy'
+  const buttonLabel = {
+    idle: 'Save a copy',
+    saving: 'Downloading...',
+    saved: 'Download started',
+    failed: 'Download failed. Retry',
+  }[status]
 
   const isSmall = size === 'sm'
 
@@ -65,7 +68,8 @@ export function SavePopover({ meeting, size = 'md' }: SavePopoverProps) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
-          aria-label="Save a copy of this analysis report"
+          disabled={downloading}
+          aria-live="polite"
           className={cn(
             'flex items-center gap-2 rounded-[8px] font-medium transition-all duration-150',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1',
@@ -129,7 +133,7 @@ export function SavePopover({ meeting, size = 'md' }: SavePopoverProps) {
                   >
                     Save as...
                   </p>
-                  {FORMATS.map((format, i) => (
+                  {FORMATS.map((format) => (
                     <button
                       key={format.id}
                       role="menuitem"

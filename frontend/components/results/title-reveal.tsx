@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { ExternalLink, Play } from 'lucide-react'
@@ -55,7 +56,7 @@ export function TitleReveal({ content, onRevealComplete }: TitleRevealProps) {
           variants={documentCascade}
           className="relative group mb-6 rounded-[16px] overflow-hidden shadow-lg border border-[var(--color-border)] max-w-[540px] w-full"
         >
-          <img
+          <Image unoptimized width={540} height={224}
             src={metadata.thumbnailUrl}
             alt={content.title}
             className="w-full h-56 object-cover transition-transform duration-300 group-hover:scale-[1.02]"

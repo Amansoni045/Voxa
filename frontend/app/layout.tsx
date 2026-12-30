@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import { ThemeProvider } from '@/components/layout/theme-provider'
-import { BackgroundProgressToast } from '@/components/processing/background-progress-toast'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -25,7 +24,6 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           {children}
-          <BackgroundProgressToast />
         </ThemeProvider>
       </body>
     </html>

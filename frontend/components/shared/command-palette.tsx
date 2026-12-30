@@ -178,7 +178,7 @@ export function CommandPalette({
                   </div>
                 ) : (
                   <div className="py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">
-                    No matching commands found for "{query}".
+                    No matching commands found for “{query}”.
                   </div>
                 )}
               </div>

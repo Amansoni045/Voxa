@@ -41,9 +41,10 @@ export function BackendStatus() {
   }, [])
 
   useEffect(() => {
-    void check()
+    const initialCheck = setTimeout(check, 0)
     const interval = setInterval(() => void check(), 30000)
     return () => {
+      clearTimeout(initialCheck)
       clearInterval(interval)
       requestRef.current?.abort()
       requestRef.current = null

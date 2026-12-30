@@ -83,7 +83,7 @@ interface ActionsSectionProps {
 
 export function ActionsSection({ text, contentId, sourceType = 'recording', isVisible, onRetry }: ActionsSectionProps) {
   const result = getSectionResult(text)
-  const items = result.status === 'SUCCESS' && result.content ? parseActionItems(result.content) : []
+  const items = result.status === 'SUCCESS' && result.content ? parseActionItems(result.content, contentId) : []
   const emptyMessage = getActionsEmptyMessage(sourceType)
 
   return (

@@ -1,34 +1,29 @@
-import glob
+"""Decode audio directly into small WAV files for transcription."""
 import subprocess
-from backend.audio.youtube import download_youtube_audio
-from backend.audio.converter import convert_to_wav
+import wave
+from pathlib import Path
+
 from backend.config.constants import AUDIO_CHUNK_MINUTES
-from backend.shared.cleanup import cleanup_files
+from backend.shared.ffmpeg_utils import is_ffmpeg_available
 
 
-def chunk_audio(wav_path: str, chunk_minutes: int = AUDIO_CHUNK_MINUTES) -> list:
-    pattern = f"{wav_path}_chunk_%05d.wav"
-    try:
-        subprocess.run([
-            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", wav_path,
-            "-f", "segment", "-segment_time", str(chunk_minutes * 60),
-            "-reset_timestamps", "1", "-c:a", "copy", pattern,
-        ], check=True, capture_output=True, timeout=1800)
-        return sorted(glob.glob(f"{wav_path}_chunk_*.wav"))
-    except BaseException:
-        cleanup_files(glob.glob(f"{wav_path}_chunk_*.wav"))
-        raise
+def prepare_audio(source: str, directory: str) -> tuple[list[str], float]:
+    if not is_ffmpeg_available():
+        raise RuntimeError("FFmpeg is unavailable")
 
+    output = Path(directory)
+    # Decode and split in one pass so a full-length WAV never needs to be saved.
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error", "-i", source,
+        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+        "-f", "segment", "-segment_time", str(AUDIO_CHUNK_MINUTES * 60),
+        "-reset_timestamps", "1", str(output / "chunk_%05d.wav"),
+    ]
+    subprocess.run(command, check=True, capture_output=True, timeout=1800)
 
-def process_audio_input(source: str) -> tuple[list[str], list[str]]:
-    intermediates = []
-    try:
-        if source.startswith(("http://", "https://")):
-            source = download_youtube_audio(source)
-            intermediates.append(source)
-        wav_path = convert_to_wav(source)
-        intermediates.append(wav_path)
-        return chunk_audio(wav_path), intermediates
-    except BaseException:
-        cleanup_files(intermediates)
-        raise
+    chunks = sorted(str(path) for path in output.glob("chunk_*.wav"))
+    duration = 0.0
+    for chunk in chunks:
+        with wave.open(chunk, "rb") as audio:
+            duration += audio.getnframes() / audio.getframerate()
+    return chunks, duration

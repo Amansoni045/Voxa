@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useYoutube } from '@/hooks/use-upload'
 import { ArrowRight, Loader2 } from 'lucide-react'
@@ -8,10 +8,9 @@ import { cn } from '@/lib/utils'
 
 interface YouTubeInputProps {
   onUrl: (url: string) => void
-  standalone?: boolean
 }
 
-export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
+export function YouTubeInput({ onUrl }: YouTubeInputProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const handleValidUrl = useCallback(
     (validUrl: string) => {
@@ -21,7 +20,6 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
     [onUrl]
   )
   const { url, setUrl, error, handleSubmit, clearError } = useYoutube(handleValidUrl)
-  const inputRef = useRef<HTMLInputElement>(null)
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -62,7 +60,6 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
         </svg>
 
         <input
-          ref={inputRef}
           type="url"
           value={url}
           disabled={isSubmitting}
@@ -71,8 +68,8 @@ export function YouTubeInput({ onUrl, standalone = true }: YouTubeInputProps) {
             setUrl(e.target.value)
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Paste a YouTube or audio link..."
-          aria-label="YouTube or media recording URL"
+          placeholder="Paste a YouTube video link..."
+          aria-label="YouTube video URL"
           className="flex-1 text-[15px] bg-transparent outline-none placeholder:opacity-40 disabled:opacity-60"
           style={{ color: 'var(--color-text-primary)' }}
         />

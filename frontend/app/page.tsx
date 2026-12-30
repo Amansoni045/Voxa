@@ -1,7 +1,7 @@
 'use client'
 
 import { startProcessingRequest } from '@/lib/processing-request'
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Command } from 'lucide-react'
@@ -10,92 +10,37 @@ import { Logo } from '@/components/layout/logo'
 import { UploadContainer } from '@/components/upload/upload-container'
 import { CommandPalette } from '@/components/shared/command-palette'
 import { useContentStore } from '@/stores/content-store'
-import { analyzeContentStream, analyzeContentUrlStream } from '@/lib/api'
-import { detectSourceFromFile, detectSourceFromUrl } from '@/lib/source-detector'
-import { getHeroHeadline, getHeroSubheading } from '@/lib/content-helpers'
+import { analyzeContent, type PipelineProgressEvent } from '@/lib/api'
+import { detectSourceFromFile } from '@/lib/source-detector'
 import { staggerContainer, fadeInUp } from '@/lib/motion'
 
 export default function HomePage() {
   const router = useRouter()
-  const setCurrentContent = useContentStore((s) => s.setCurrentContent)
-  const setProcessingFile = useContentStore((s) => s.setProcessingFile)
-  const setProcessingUrl = useContentStore((s) => s.setProcessingUrl)
-  const setActiveStage = useContentStore((s) => s.setActiveStage)
-  const setYoutubeProvider = useContentStore((s) => s.setYoutubeProvider)
-  const updateProcessingMetadata = useContentStore((s) => s.updateProcessingMetadata)
-  const setProcessingError = useContentStore((s) => s.setProcessingError)
-
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
 
   useEffect(() => {
     router.prefetch('/processing')
   }, [router])
 
-  const startAnalysis = useCallback(
-    async (
-      run: (onProgress: Parameters<typeof analyzeContentUrlStream>[1], signal: AbortSignal) => Promise<any>,
-      fallbackError: string,
-      signal: AbortSignal
-    ) => {
-      router.push('/processing')
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      if (signal.aborted) return
+  async function startAnalysis(source: File | string) {
+    const { signal } = startProcessingRequest()
+    const store = useContentStore.getState()
+    store.startProcessing(source, typeof source === 'string' ? 'youtube' : detectSourceFromFile(source).sourceType)
+    router.push('/processing')
 
-      try {
-        const result = await run((progress) => {
-          if (signal.aborted) return
-          if (progress.youtubeProvider) setYoutubeProvider(progress.youtubeProvider)
-          if (progress.metadata) updateProcessingMetadata(progress.metadata)
-          if (progress.heartbeat) { useContentStore.getState().markBackendResponse(); return }
-          if (!['connecting', 'uploading'].includes(progress.stage)) useContentStore.getState().markBackendResponse()
-          if (progress.stage === 'error') {
-            setProcessingError(progress.message, progress.stage)
-          } else if (progress.stage === 'done' && progress.result) {
-            router.prefetch(`/analysis/${progress.result.id}`)
-            setCurrentContent(progress.result)
-          } else {
-            setActiveStage(progress.stage, progress.message, progress.detail)
-          }
-        }, signal)
-        if (signal.aborted) return
-        setCurrentContent(result)
-      } catch (err: any) {
-        if (signal.aborted) return
-        setProcessingError(err.message || fallbackError, 'preparing')
-      }
-    },
-    [router, setActiveStage, setCurrentContent, setProcessingError, setYoutubeProvider, updateProcessingMetadata]
-  )
+    function onProgress(event: PipelineProgressEvent) {
+      // Completion and errors are handled once, by the promise below.
+      if (signal.aborted || event.stage === 'done' || event.stage === 'error') return
+      store.updateProgress(event)
+    }
 
-  const handleFile = useCallback(
-    (file: File) => {
-      const sourceInfo = detectSourceFromFile(file)
-      const request = startProcessingRequest()
-      setCurrentContent(null)
-      setProcessingFile(file.name, sourceInfo.sourceType)
-      void startAnalysis(
-        (onProgress, signal) => analyzeContentStream(file, onProgress, signal),
-        "We couldn't analyze this file. Please make sure the Voxa backend is running.",
-        request.signal
-      )
-    },
-    [setCurrentContent, setProcessingFile, startAnalysis]
-  )
-
-  const handleUrl = useCallback(
-    (url: string) => {
-      const sourceInfo = detectSourceFromUrl(url)
-      const request = startProcessingRequest()
-      setCurrentContent(null)
-      setProcessingUrl(url, sourceInfo.sourceType)
-      void startAnalysis(
-        (onProgress, signal) => analyzeContentUrlStream(url, onProgress, signal),
-        "We couldn't analyze this link. Please check the URL or backend connection.",
-        request.signal
-      )
-    },
-    [setCurrentContent, setProcessingUrl, startAnalysis]
-  )
+    try {
+      const report = await analyzeContent(source, onProgress, signal)
+      if (!signal.aborted) store.setCurrentContent(report)
+    } catch (error) {
+      if (!signal.aborted) store.setProcessingError(error instanceof Error ? error.message : 'Analysis failed.')
+    }
+  }
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -147,13 +92,13 @@ export default function HomePage() {
               className="text-[48px] md:text-[56px] font-bold leading-[1.08] tracking-[-0.035em]"
               style={{ color: 'var(--color-text-primary)' }}
             >
-              {getHeroHeadline()}
+              Any content, distilled.
             </h1>
             <p
               className="text-[16px] md:text-[17px] leading-[1.6] tracking-[-0.01em] max-w-[460px]"
               style={{ color: 'var(--color-text-secondary)' }}
             >
-              {getHeroSubheading()}
+              Upload an audio or video file, or paste a public YouTube link.
             </p>
           </motion.div>
 
@@ -161,7 +106,7 @@ export default function HomePage() {
 
           {/* Integrated Upload Container */}
           <motion.div variants={fadeInUp} className="w-full">
-            <UploadContainer onFile={handleFile} onUrl={handleUrl} />
+            <UploadContainer onFile={startAnalysis} onUrl={startAnalysis} />
           </motion.div>
         </motion.div>
       </div>

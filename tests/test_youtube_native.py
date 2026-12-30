@@ -22,6 +22,10 @@ def response(report=REPORT, status=200, finish='STOP'):
 
 
 class NativeYouTubeTests(unittest.TestCase):
+    def setUp(self):
+        # Keep real YouTube metadata out of the provider tests.
+        self.enterContext(patch('backend.audio.youtube_analysis.fetch_youtube_public_metadata', return_value={}))
+
     def test_canonical_urls_and_rejection_of_other_hosts(self):
         for url in ['https://youtu.be/1aA1WGON49E?t=5', 'https://www.youtube.com/shorts/1aA1WGON49E', 'https://www.youtube.com/watch?v=1aA1WGON49E&list=extra']:
             self.assertEqual(canonical_youtube_url(url), 'https://www.youtube.com/watch?v=1aA1WGON49E')
@@ -126,7 +130,7 @@ class NativeYouTubeTests(unittest.TestCase):
 
 
     def test_public_metadata_parses_iso_duration_language_and_gemini_duration_fallback(self):
-        from backend.audio.youtube_analysis import fetch_youtube_public_metadata
+        from backend.audio.youtube_metadata import fetch_youtube_public_metadata
 
         oembed_ok = Mock(ok=True)
         oembed_ok.json.return_value = {'title': 'Trailer', 'author_name': 'IndiaMarvel'}
@@ -134,14 +138,14 @@ class NativeYouTubeTests(unittest.TestCase):
             ok=True,
             text='<meta itemprop="duration" content="PT2M15S"> "defaultAudioLanguage":"hi-IN"',
         )
-        with patch('backend.audio.youtube_analysis.requests.get', side_effect=[oembed_ok, watch_html]):
+        with patch('backend.audio.youtube_metadata.requests.get', side_effect=[oembed_ok, watch_html]):
             meta = fetch_youtube_public_metadata('https://www.youtube.com/watch?v=1aA1WGON49E')
             self.assertEqual(meta['duration_seconds'], 135)
             self.assertEqual(meta['detected_language'], 'Hindi')
 
         blocked_watch = Mock(ok=True, text='<html>Sign in to confirm you are not a bot</html>')
         embed_html = Mock(ok=True, text='"lengthSeconds":"184","captionTracks":[{"languageCode":"en"}]')
-        with patch('backend.audio.youtube_analysis.requests.get', side_effect=[oembed_ok, blocked_watch, embed_html]):
+        with patch('backend.audio.youtube_metadata.requests.get', side_effect=[oembed_ok, blocked_watch, embed_html]):
             meta = fetch_youtube_public_metadata('https://www.youtube.com/watch?v=1aA1WGON49E')
             self.assertEqual(meta['duration_seconds'], 184)
             self.assertEqual(meta['detected_language'], 'English')

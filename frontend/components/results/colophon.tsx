@@ -1,5 +1,3 @@
-import { Logo } from '@/components/layout/logo'
-
 interface ColophonProps {
   generatedAt?: string
 }
